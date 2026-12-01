@@ -16,7 +16,7 @@ from .const import DOMAIN
 from .coordinator import OxygenHrvCoordinator
 from .oxygen_client import OxygenHrvDevice
 
-FAN_MODE_VALUES = list(range(10, 105, 5))
+FAN_MODE_VALUES = list(range(30, 105, 5))
 
 
 async def async_setup_entry(
