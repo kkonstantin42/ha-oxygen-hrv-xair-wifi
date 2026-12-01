@@ -10,7 +10,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .oxygen_client import CannotConnect, OxygenHrvDevice
-from .const import DOMAIN
+from .const import DEFAULT_ON_FLOW, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,17 +40,27 @@ class OxygenHrvCoordinator(DataUpdateCoordinator):
 
         self._fail_count = 0
 
+    def is_on(self) -> bool:
+        """Off if the power flag is 0 (sr0=0) or flow is 0 (vendor app's OFF)."""
+        ga_data = self.device.ga_data
+        return bool(ga_data.power_on()) and ga_data.flow() > 0
+
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """OFF powers the device down; AUTO powers it on."""
         if hvac_mode == HVACMode.OFF:
-            await self.device.turn_off()
+            await self.async_turn_off()
         else:
-            await self.device.turn_on()
-        await self.async_request_refresh()
+            await self.async_turn_on()
 
-    async def async_turn_on(self) -> None:
-        """Power the device on."""
-        await self.device.turn_on()
+    async def async_turn_on(self, flow: int | None = None) -> None:
+        """Power the device on, optionally at the given flow."""
+        ga_data = self.device.ga_data
+        if not ga_data.power_on():
+            await self.device.turn_on()
+        if flow is None and ga_data.flow() == 0:
+            flow = DEFAULT_ON_FLOW
+        if flow is not None:
+            await self.device.set_target_flow(flow)
         await self.async_request_refresh()
 
     async def async_turn_off(self) -> None:

@@ -98,7 +98,7 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
             for fan_flow in FAN_MODE_VALUES
             if fan_flow >= self.device.ga_data.flow()
         )
-        if self.device.ga_data.power_on():
+        if self.coordinator.is_on():
             self._attr_hvac_mode = HVACMode.AUTO
         else:
             self._attr_hvac_mode = HVACMode.OFF

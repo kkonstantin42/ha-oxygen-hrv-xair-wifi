@@ -43,7 +43,7 @@ class OxygenHrvFanEntity(CoordinatorEntity, FanEntity):
     @property
     def is_on(self) -> bool:
         """Power state reported by the device."""
-        return self.device.ga_data.power_on()
+        return self.coordinator.is_on()
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -54,9 +54,7 @@ class OxygenHrvFanEntity(CoordinatorEntity, FanEntity):
 
     async def async_turn_on(self, percentage=None, preset_mode=None, **kwargs) -> None:
         """Power the device on."""
-        await self.coordinator.async_turn_on()
-        if percentage is not None:
-            await self.async_set_percentage(percentage)
+        await self.coordinator.async_turn_on(percentage)
 
     async def async_turn_off(self, **kwargs) -> None:
         """Power the device off."""
