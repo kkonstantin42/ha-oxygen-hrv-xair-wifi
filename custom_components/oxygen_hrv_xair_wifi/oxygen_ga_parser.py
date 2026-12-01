@@ -16,7 +16,7 @@ class Season(Enum):
 
 def to_bool(val: str | None) -> bool | None:
 	match val:
-		case None, '':
+		case None | '':
 			return None
 		case '0':
 			return False
