@@ -31,12 +31,14 @@ class OxygenHrvDevice:
                 "Failed to connect to Oxygen HRV at " + self.host
             ) from e
         try:
-            self.ga_data = parse_ga(response.text)
+            ga_data = parse_ga(response.text)
+            ga_data.validate()
         except Exception as e:
             self.device_connected = False
             raise CannotConnect(
                 "Failed to parse Oxygen HRV response from " + self.host
             ) from e
+        self.ga_data = ga_data
         self.device_connected = True
 
     async def set_target_temp(self, target_temp: str | float):

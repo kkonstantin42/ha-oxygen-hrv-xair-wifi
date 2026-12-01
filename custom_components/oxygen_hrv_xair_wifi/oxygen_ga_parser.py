@@ -31,6 +31,20 @@ class GaData:
 	raw_list: List[str]
 	version: float
 
+	def validate(self) -> None:
+		"""Raise ValueError if the response is truncated or a field the entities read is malformed.
+
+		Field count depends on dongle firmware (19, 32 or 38), so only present fields are checked.
+		"""
+		if len(self.raw_list) < 19:
+			raise ValueError(f"Expected at least 19 fields, got {len(self.raw_list)}")
+		for ix in (0, 26):
+			if ix < len(self.raw_list) and self.raw_list[ix] not in ("0", "1"):
+				raise ValueError(f"Field {ix} is not 0/1: {self.raw_list[ix]!r}")
+		for ix in (1, 2, 6, 7, 32):
+			if ix < len(self.raw_list):
+				int(self.raw_list[ix])
+
 	def __is_gen1(self) -> bool:
 		return self.version < 0.2
 
