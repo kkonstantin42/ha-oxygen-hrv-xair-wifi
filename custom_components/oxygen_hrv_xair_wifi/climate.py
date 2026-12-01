@@ -76,7 +76,10 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set HVAC mode (AUTO = on, OFF = off)."""
-        await self.coordinator.async_set_hvac_mode(hvac_mode)
+        if hvac_mode == HVACMode.OFF:
+            await self.coordinator.async_turn_off()
+        else:
+            await self.coordinator.async_turn_on()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode."""

@@ -4,7 +4,6 @@ from asyncio import timeout
 from datetime import timedelta
 import logging
 
-from homeassistant.components.climate import HVACMode
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -44,13 +43,6 @@ class OxygenHrvCoordinator(DataUpdateCoordinator):
         """Off if the power flag is 0 (sr0=0) or flow is 0 (vendor app's OFF)."""
         ga_data = self.device.ga_data
         return bool(ga_data.power_on()) and ga_data.flow() > 0
-
-    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """OFF powers the device down; AUTO powers it on."""
-        if hvac_mode == HVACMode.OFF:
-            await self.async_turn_off()
-        else:
-            await self.async_turn_on()
 
     async def async_turn_on(self, flow: int | None = None) -> None:
         """Power the device on, optionally at the given flow."""
