@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -15,7 +15,6 @@ from homeassistant.const import CONF_DEVICE, CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
-from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.typing import DiscoveryInfoType
 import voluptuous as vol
 
@@ -29,6 +28,10 @@ from .discovery import (
 )
 from .identity import entry_registry_key
 from .oxygen_client import CannotConnect, OxygenHrvDevice
+
+if TYPE_CHECKING:
+    # Annotation only: this module is newer than the 2024.11 minimum in hacs.json.
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 _LOGGER = logging.getLogger(__name__)
 
