@@ -37,6 +37,9 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
         | ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.FAN_MODE
     )
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    # HA before 2026.11 has no native_* climate temperature attributes
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: OxygenHrvCoordinator) -> None:
         """Init Oxygen HRV entity."""
@@ -45,10 +48,7 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
         self.device = coordinator.data
 
         self._attr_fan_modes = [str(fan_flow) + "%" for fan_flow in FAN_MODE_VALUES]
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
         self._attr_icon = "mdi:fan"
-        self._attr_target_temperature_low = 19.0
-        self._attr_target_temperature_high = 30.0
         self._attr_target_temperature_step = 1.0
         self._attr_hvac_modes = [HVACMode.AUTO, HVACMode.OFF]
 
@@ -65,6 +65,20 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
         self.device = self.coordinator.data
         self.set_device_values()
         self.async_write_ha_state()
+
+    @property
+    def native_current_temperature(self) -> float:
+        """Return the current indoors temperature."""
+        return self.device.ga_data.current_indoors_temperature()
+
+    @property
+    def native_target_temperature(self) -> float:
+        """Return the target temperature."""
+        return self.device.ga_data.target_temperature()
+
+    # Names HA before 2026.11 reads; HA ignores them when the native ones exist
+    current_temperature = native_current_temperature
+    target_temperature = native_target_temperature
 
     async def async_turn_on(self) -> None:
         """Turn the entity on."""
@@ -94,8 +108,6 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
 
     def set_device_values(self) -> None:
         """Set entity state from device."""
-        self._attr_current_temperature = self.device.ga_data.current_indoors_temperature()
-        self._attr_target_temperature = self.device.ga_data.target_temperature()
         self._attr_fan_mode = next(
             str(fan_flow) + "%"
             for fan_flow in FAN_MODE_VALUES
