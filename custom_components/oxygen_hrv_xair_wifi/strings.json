@@ -20,5 +20,10 @@
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
       "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
     }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Failed to send command to Oxygen HRV at {host}"
+    }
   }
 }

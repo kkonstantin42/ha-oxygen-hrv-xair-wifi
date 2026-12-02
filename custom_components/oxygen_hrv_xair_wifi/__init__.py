@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import DOMAIN
 from .oxygen_client import OxygenHrvDevice
@@ -19,7 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up oxygen_hrv from a config entry."""
 
     hass.data.setdefault(DOMAIN, {})
-    device = OxygenHrvDevice(entry.data[CONF_HOST])
+    device = OxygenHrvDevice(entry.data[CONF_HOST], get_async_client(hass))
     coordinator = OxygenHrvCoordinator(hass, device)
 
     await coordinator.async_config_entry_first_refresh()

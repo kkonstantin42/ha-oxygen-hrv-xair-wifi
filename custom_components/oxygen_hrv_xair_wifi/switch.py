@@ -38,9 +38,11 @@ class BoostEnabledSwitch(CoordinatorEntity, SwitchEntity):
 
 	async def async_turn_on(self) -> None:
 		await self.device.start_boost()
+		await self.coordinator.async_request_refresh()
 
 	async def async_turn_off(self) -> None:
 		await self.device.stop_boost()
+		await self.coordinator.async_request_refresh()
 
 
 	@callback
