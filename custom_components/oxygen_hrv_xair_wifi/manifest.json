@@ -1,7 +1,12 @@
 {
   "domain": "oxygen_hrv_xair_wifi",
   "name": "Oxygen HRV X-Air WiFi",
-  "codeowners": ["@kkonstantin42"],
+  "categories": [
+    "climate.fans_ventilation"
+  ],
+  "codeowners": [
+    "@kkonstantin42"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/kkonstantin42/ha-oxygen-hrv-xair-wifi",
