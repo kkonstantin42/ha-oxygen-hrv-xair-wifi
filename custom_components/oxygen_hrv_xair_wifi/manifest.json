@@ -1,18 +1,18 @@
 {
   "domain": "oxygen_hrv_xair_wifi",
   "name": "Oxygen HRV X-Air WiFi",
+  "categories": [
+    "climate.fans_ventilation"
+  ],
   "codeowners": [
     "@kkonstantin42"
   ],
   "config_flow": true,
   "dependencies": [],
-  "integration_type": "device",
-  "homekit": {},
-  "iot_class": "local_polling",
-  "requirements": [],
   "documentation": "https://github.com/kkonstantin42/ha-oxygen-hrv-xair-wifi",
+  "integration_type": "device",
+  "iot_class": "local_polling",
   "issue_tracker": "https://github.com/kkonstantin42/ha-oxygen-hrv-xair-wifi/issues",
-  "ssdp": [],
-  "zeroconf": [],
-  "version": "0.0.1"
+  "requirements": [],
+  "version": "0.3.0"
 }
