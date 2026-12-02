@@ -1,4 +1,5 @@
 {
 	"name": "Oxygen HRV X-Air WiFi",
-	"country": "LT"
+	"country": "LT",
+	"homeassistant": "2024.11.0"
 }
