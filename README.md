@@ -15,10 +15,38 @@ Integration can be installed using [HACS](https://hacs.xyz/).
 
 * Add this repository as a "Custom repository" in HACS. More details [here](https://hacs.xyz/docs/faq/custom_repositories).
 * Restart Home Assistant
-* Add "Oxygen HRV X-Air WiFi" integration in Home Assistant Settings menu.
-* Popup will appear prompting IP address of your Oxygen WiFi Controller. One way to find the IP address is by checking the 
-list of connected devices in the web interface of you router. Look for a device named similar to "ESP-858B8B".
+* After the restart Home Assistant looks for Oxygen units on your network. A unit it finds shows up as
+"Discovered" in Settings → Devices & services: click "Add" to set it up.
+* Or add the "Oxygen HRV X-Air WiFi" integration yourself in Settings → Devices & services. You get a list of the
+units found on your network, or you can enter the IP address of your Oxygen WiFi Controller manually. One way to
+find the IP address is the list of connected devices in your router's web interface: look for a device named
+similar to "ESP-858B8B".
+* With a manually entered IP address, Home Assistant asks the unit for its MAC address. Only if the unit doesn't
+reply (see [Discovery](#discovery) below) are you asked to enter the MAC address yourself. It's on the unit's
+label, in the Oxygen app's device scan, or in your router's list of connected devices.
 * A new device and a number of entities will be added to the Home Assistant.
+
+If the unit's IP address changes, Home Assistant normally finds it again by itself. You can also change it in
+Settings → Devices & services → Oxygen HRV X-Air WiFi → ⋮ → Reconfigure, which looks for the unit and suggests the
+address it found.
+
+### Upgrading from v0.2.x or earlier
+
+Older versions identified every unit by the same built-in MAC address. After the upgrade, Home Assistant reads
+your unit's real MAC address and updates the existing device and entities in place: entity IDs, history, names,
+areas and automations are kept. If the unit can't be reached during the upgrade, everything keeps working as
+before, and the MAC address is linked the next time the unit answers.
+
+### Discovery
+
+Units are found with the same UDP broadcast the Oxygen app uses (port 9000).
+
+* Home Assistant OS, Supervised, and Docker with `--network=host` need nothing extra.
+* Docker with bridged networking must publish the port with `-p 9000:9000/udp`. Even then, broadcasts from the
+container don't reach your LAN until one unit is configured, so add the first unit by IP address. After that,
+discovery works for IP changes and further units.
+* If UDP port 9000 is blocked, or the unit is on another VLAN, discovery doesn't work: enter the IP and MAC
+address manually.
 
 ## Entities
 
