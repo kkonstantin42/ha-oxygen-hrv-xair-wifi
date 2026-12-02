@@ -41,6 +41,7 @@ class BoostFlowNumber(CoordinatorEntity, NumberEntity):
 
 	async def async_set_native_value(self, value: float) -> None:
 		await self.device.set_boost_flow(value)
+		await self.coordinator.async_request_refresh()
 
 
 	@callback
@@ -78,6 +79,7 @@ class BoostTimeNumber(CoordinatorEntity, NumberEntity):
 
 	async def async_set_native_value(self, value: float) -> None:
 		await self.device.set_boost_time(int(value))
+		await self.coordinator.async_request_refresh()
 
 
 	@callback

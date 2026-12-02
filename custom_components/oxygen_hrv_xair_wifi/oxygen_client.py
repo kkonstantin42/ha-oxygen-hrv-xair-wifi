@@ -6,6 +6,8 @@ from .oxygen_ga_parser import GaData
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .const import DOMAIN
+
 
 class OxygenHrvDevice:
     """Oxygen HRV API client."""
@@ -13,11 +15,11 @@ class OxygenHrvDevice:
     device_connected: bool = False
     timeout_s: int = 3
     ga_data: GaData | None = None
-    client = httpx.AsyncClient()
     mac_address: str = "C8:C9:A3:85:8B:8B"
 
-    def __init__(self, host) -> None:
+    def __init__(self, host, client: httpx.AsyncClient) -> None:
         self.host = "http://" + host.strip("/")
+        self.client = client
 
     async def fetch_state(self) -> None:
         try:
@@ -41,37 +43,43 @@ class OxygenHrvDevice:
         self.ga_data = ga_data
         self.device_connected = True
 
+    async def _send(self, cmd: str) -> None:
+        """Send a command, raising CannotConnect on network or HTTP errors."""
+        try:
+            response = await self.client.get(
+                self.host + "/cmd?" + cmd, timeout=self.timeout_s
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as e:
+            raise CannotConnect(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"host": self.host},
+            ) from e
+
     async def set_target_temp(self, target_temp: str | float):
-        await self.client.get(
-            self.host + "/cmd?sr2=" + str(target_temp), timeout=self.timeout_s
-        )
+        await self._send("sr2=" + str(target_temp))
 
     async def set_target_flow(self, target_flow: str | float):
-        await self.client.get(
-            self.host + "/cmd?sr1=" + str(target_flow), timeout=self.timeout_s
-        )
+        await self._send("sr1=" + str(target_flow))
 
     async def turn_on(self):
-        await self.client.get(self.host + "/cmd?sr0=1", timeout=self.timeout_s)
+        await self._send("sr0=1")
 
     async def turn_off(self):
-        await self.client.get(self.host + "/cmd?sr0=0", timeout=self.timeout_s)
+        await self._send("sr0=0")
 
     async def start_boost(self):
-        await self.client.get(self.host + "/cmd?sc73=1", timeout=self.timeout_s)
+        await self._send("sc73=1")
 
     async def stop_boost(self):
-        await self.client.get(self.host + "/cmd?sc74=1", timeout=self.timeout_s)
+        await self._send("sc74=1")
 
     async def set_boost_flow(self, target_flow: str | float):
-        await self.client.get(
-            self.host + "/cmd?sr12=" + str(target_flow), timeout=self.timeout_s
-        )
+        await self._send("sr12=" + str(target_flow))
 
     async def set_boost_time(self, time_minutes: str | int):
-        await self.client.get(
-            self.host + "/cmd?sr13=" + str(time_minutes), timeout=self.timeout_s
-        )
+        await self._send("sr13=" + str(time_minutes))
 
 
 class CannotConnect(HomeAssistantError):

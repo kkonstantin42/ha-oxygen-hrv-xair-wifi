@@ -10,6 +10,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import DOMAIN
 from .oxygen_client import CannotConnect, OxygenHrvDevice
@@ -24,7 +25,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
 
     Raises CannotConnect if the device at the given host is not reachable.
     """
-    device = OxygenHrvDevice(data[CONF_HOST])
+    device = OxygenHrvDevice(data[CONF_HOST], get_async_client(hass))
     await device.fetch_state()
     return {"title": "Oxygen HRV"}
 

@@ -10,8 +10,12 @@ from .coordinator import OxygenHrvCoordinator
 from .entity import OxygenHrvEntity
 from .oxygen_client import OxygenHrvDevice
 import logging
+from time import monotonic
 
 _LOGGER = logging.getLogger(__name__)
+
+# The device reports a boost start/stop in GA 2-10 s after the command.
+BOOST_CONFIRM_TIMEOUT_S = 20
 
 async def async_setup_entry(
 		hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -23,6 +27,8 @@ async def async_setup_entry(
 class BoostEnabledSwitch(CoordinatorEntity, SwitchEntity):
 
 	device: OxygenHrvDevice
+	_pending_is_on: bool | None = None
+	_pending_until: float = 0.0
 
 	def __init__(self, coordinator: OxygenHrvCoordinator) -> None:
 		"""Init Oxygen HRV entity."""
@@ -38,9 +44,20 @@ class BoostEnabledSwitch(CoordinatorEntity, SwitchEntity):
 
 	async def async_turn_on(self) -> None:
 		await self.device.start_boost()
+		self._set_pending(True)
+		await self.coordinator.async_request_refresh()
 
 	async def async_turn_off(self) -> None:
 		await self.device.stop_boost()
+		self._set_pending(False)
+		await self.coordinator.async_request_refresh()
+
+	def _set_pending(self, is_on: bool) -> None:
+		"""Show the requested state until the device confirms it or the timeout passes."""
+		self._pending_is_on = is_on
+		self._pending_until = monotonic() + BOOST_CONFIRM_TIMEOUT_S
+		self._attr_is_on = is_on
+		self.async_write_ha_state()
 
 
 	@callback
@@ -52,4 +69,9 @@ class BoostEnabledSwitch(CoordinatorEntity, SwitchEntity):
 
 	def set_device_values(self) -> None:
 		"""Set entity state from device."""
-		self._attr_is_on = self.device.ga_data.boost_enabled()
+		is_on = self.device.ga_data.boost_enabled()
+		if self._pending_is_on is not None:
+			if is_on != self._pending_is_on and monotonic() < self._pending_until:
+				return
+			self._pending_is_on = None
+		self._attr_is_on = is_on
