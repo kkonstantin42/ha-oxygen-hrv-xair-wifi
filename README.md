@@ -30,23 +30,10 @@ If the unit's IP address changes, Home Assistant normally finds it again by itse
 Settings → Devices & services → Oxygen HRV X-Air WiFi → ⋮ → Reconfigure, which looks for the unit and suggests the
 address it found.
 
-### Upgrading from v0.2.x or earlier
-
-Older versions identified every unit by the same built-in MAC address. After the upgrade, Home Assistant reads
-your unit's real MAC address and updates the existing device and entities in place: entity IDs, history, names,
-areas and automations are kept. If the unit can't be reached during the upgrade, everything keeps working as
-before, and the MAC address is linked the next time the unit answers.
-
 ### Discovery
 
-Units are found with the same UDP broadcast the Oxygen app uses (port 9000).
-
-* Home Assistant OS, Supervised, and Docker with `--network=host` need nothing extra.
-* Docker with bridged networking must publish the port with `-p 9000:9000/udp`. Even then, broadcasts from the
-container don't reach your LAN until one unit is configured, so add the first unit by IP address. After that,
-discovery works for IP changes and further units.
-* If UDP port 9000 is blocked, or the unit is on another VLAN, discovery doesn't work: enter the IP and MAC
-address manually.
+Units are found with the same UDP broadcast the Oxygen app uses (port 9000). Discovery is supported on
+Home Assistant OS and on Docker with `--network=host`. In other setups, add the unit by its IP address.
 
 ## Entities
 
