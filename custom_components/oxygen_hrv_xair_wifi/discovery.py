@@ -116,6 +116,7 @@ async def _async_scan(
 ) -> dict[str, OxygenDiscovery]:
     lock: asyncio.Lock = hass.data.setdefault(DATA_LOCK, asyncio.Lock())
     async with lock:
+        loop = asyncio.get_running_loop()
         try:
             sock = _create_socket()
         except OSError as err:
@@ -125,10 +126,14 @@ async def _async_scan(
                 err,
             )
             return {}
-        loop = asyncio.get_running_loop()
-        transport, protocol = await loop.create_datagram_endpoint(
-            lambda: _DiscoveryProtocol(wanted_host), sock=sock
-        )
+        try:
+            transport, protocol = await loop.create_datagram_endpoint(
+                lambda: _DiscoveryProtocol(wanted_host), sock=sock
+            )
+        except OSError as err:
+            sock.close()
+            _LOGGER.debug("Cannot start discovery listener: %s", err)
+            return {}
         try:
             # Re-send a few times (UDP may drop packets); a broadcast scan listens
             # for the whole timeout, a unicast probe stops at the wanted reply.

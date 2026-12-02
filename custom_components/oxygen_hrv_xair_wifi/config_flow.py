@@ -54,6 +54,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered: dict[str, OxygenDiscovery] = {}
         self._discovery: OxygenDiscovery | None = None
         self._reconfigure_found_host: str | None = None
+        self._probed_host: str | None = None
 
     def is_matching(self, other_flow: Self) -> bool:
         """Return True if other_flow is for the same unit."""
@@ -159,40 +160,57 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_manual(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Enter the IP address; the MAC is needed only if the unit can't be probed."""
+        """Enter the IP address; the unit is asked for its MAC."""
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            typed = (user_input.get(CONF_MAC) or "").strip()
-            typed_mac = normalize_mac(typed) if typed else None
-            if typed and typed_mac is None:
-                errors[CONF_MAC] = "invalid_mac"
+            if (error := await self._async_check_host(host)) is not None:
+                errors["base"] = error
+            elif (found := await async_discover_device(self.hass, host)) is not None:
+                self._discovery = found
+                return await self._async_finish(host, found.mac, found.firmware)
             else:
-                try:
-                    await validate_input(self.hass, host)
-                except CannotConnect:
-                    errors["base"] = "cannot_connect"
-                except Exception:  # pylint: disable=broad-except
-                    _LOGGER.exception("Unexpected exception")
-                    errors["base"] = "unknown"
-                else:
-                    found = await async_discover_device(self.hass, host)
-                    if found and typed_mac and found.mac != typed_mac:
-                        errors[CONF_MAC] = "mac_mismatch"
-                    elif found:
-                        self._discovery = found
-                        return await self._async_finish(host, found.mac, found.firmware)
-                    elif typed_mac:
-                        return await self._async_finish(host, typed_mac, None)
-                    else:
-                        errors[CONF_MAC] = "mac_required"
+                self._probed_host = host
+                return await self.async_step_manual_mac()
 
-        schema = vol.Schema({vol.Required(CONF_HOST): str, vol.Optional(CONF_MAC): str})
+        schema = vol.Schema({vol.Required(CONF_HOST): str})
         return self.async_show_form(
             step_id="manual",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
             errors=errors,
         )
+
+    async def async_step_manual_mac(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The unit answers but didn't report its MAC: ask for it."""
+        host = self._probed_host
+        assert host is not None
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if (mac := normalize_mac(user_input[CONF_MAC])) is None:
+                errors[CONF_MAC] = "invalid_mac"
+            else:
+                return await self._async_finish(host, mac, None)
+
+        schema = vol.Schema({vol.Required(CONF_MAC): str})
+        return self.async_show_form(
+            step_id="manual_mac",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            description_placeholders={"host": host},
+            errors=errors,
+        )
+
+    async def _async_check_host(self, host: str) -> str | None:
+        """Return an error key if the unit at host doesn't answer cmd?GA."""
+        try:
+            await validate_input(self.hass, host)
+        except CannotConnect:
+            return "cannot_connect"
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Unexpected exception")
+            return "unknown"
+        return None
 
     async def async_step_integration_discovery(
         self, discovery_info: DiscoveryInfoType
@@ -270,26 +288,15 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            typed = (user_input.get(CONF_MAC) or "").strip()
-            typed_mac = normalize_mac(typed) if typed else None
-            if typed and typed_mac is None:
-                errors[CONF_MAC] = "invalid_mac"
+            if (error := await self._async_check_host(host)) is not None:
+                errors["base"] = error
             else:
-                try:
-                    await validate_input(self.hass, host)
-                except CannotConnect:
-                    errors["base"] = "cannot_connect"
-                except Exception:  # pylint: disable=broad-except
-                    _LOGGER.exception("Unexpected exception")
-                    errors["base"] = "unknown"
-                else:
-                    found = await async_discover_device(self.hass, host)
-                    if found and typed_mac and found.mac != typed_mac:
-                        errors[CONF_MAC] = "mac_mismatch"
-                    else:
-                        return await self._async_finish_reconfigure(
-                            entry, host, found, typed_mac
-                        )
+                found = await async_discover_device(self.hass, host)
+                if found is None and not entry_mac:
+                    # Not linked to a MAC yet and the unit didn't report it.
+                    self._probed_host = host
+                    return await self.async_step_reconfigure_mac()
+                return await self._async_finish_reconfigure(entry, host, found, None)
 
         if user_input is None and entry_mac:
             # Scan once per flow; an error redisplay keeps the result.
@@ -302,19 +309,39 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         discovered_host = self._reconfigure_found_host or "-"
 
-        fields: dict[Any, Any] = {vol.Required(CONF_HOST): str}
-        if not entry_mac:
-            fields[vol.Optional(CONF_MAC)] = str
+        schema = vol.Schema({vol.Required(CONF_HOST): str})
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(fields), suggested
-            ),
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
             description_placeholders={
-                "mac": entry_mac or "unknown (enter it below if discovery fails)",
+                "mac": entry_mac or "not known yet",
                 "current_host": entry.data[CONF_HOST],
                 "discovered_host": discovered_host,
             },
+            errors=errors,
+        )
+
+    async def async_step_reconfigure_mac(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Optionally link an entry without a MAC when the unit didn't report it."""
+        host = self._probed_host
+        assert host is not None
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            typed = (user_input.get(CONF_MAC) or "").strip()
+            mac = normalize_mac(typed) if typed else None
+            if typed and mac is None:
+                errors[CONF_MAC] = "invalid_mac"
+            else:
+                return await self._async_finish_reconfigure(entry, host, None, mac)
+
+        schema = vol.Schema({vol.Optional(CONF_MAC): str})
+        return self.async_show_form(
+            step_id="reconfigure_mac",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            description_placeholders={"host": host},
             errors=errors,
         )
 

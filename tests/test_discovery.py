@@ -65,6 +65,19 @@ async def test_port_in_use_returns_nothing(hass: HomeAssistant) -> None:
         assert await discovery.async_discover_device(hass, "192.168.1.6") is None
 
 
+async def test_listener_failure_returns_nothing(hass: HomeAssistant) -> None:
+    """A failure after binding (listener setup) is also non-fatal."""
+
+    async def fail(*args, **kwargs):
+        raise OSError("no listener")
+
+    with (
+        patch.object(discovery, "_create_socket"),
+        patch.object(hass.loop, "create_datagram_endpoint", side_effect=fail),
+    ):
+        assert await discovery.async_discover_device(hass, "192.168.1.6") is None
+
+
 @pytest.mark.usefixtures("fake_net")
 async def test_broadcast_includes_configured_unit_subnet(
     hass: HomeAssistant, fake_net: FakeNetwork

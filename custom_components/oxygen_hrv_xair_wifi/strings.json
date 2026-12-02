@@ -9,9 +9,14 @@
         }
       },
       "manual": {
-        "description": "Enter the unit's IP address. The MAC address is only needed if the unit doesn't answer discovery (e.g. on another VLAN, or Home Assistant runs in a container without UDP port 9000). The Oxygen app's device scan shows it, or check your router.",
+        "description": "Enter the unit's IP address. Home Assistant will ask the unit for its MAC address.",
         "data": {
-          "host": "[%key:common::config_flow::data::host%]",
+          "host": "[%key:common::config_flow::data::host%]"
+        }
+      },
+      "manual_mac": {
+        "description": "The unit at {host} answers, but didn't report its MAC address (UDP port 9000 may be blocked, e.g. Home Assistant in a container without that port, or the unit on another VLAN). Enter its MAC address: it's on the unit's label, in the Oxygen app's device scan, or in your router's client list.",
+        "data": {
           "mac": "MAC address"
         }
       },
@@ -21,7 +26,12 @@
       "reconfigure": {
         "description": "Unit MAC address: {mac}. Current address: {current_host}. Address found by discovery: {discovered_host}.",
         "data": {
-          "host": "[%key:common::config_flow::data::host%]",
+          "host": "[%key:common::config_flow::data::host%]"
+        }
+      },
+      "reconfigure_mac": {
+        "description": "The unit at {host} answers, but didn't report its MAC address. Enter it to link this entry to the unit, or leave it empty to only change the address.",
+        "data": {
           "mac": "MAC address"
         }
       }
@@ -29,9 +39,7 @@
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "unknown": "[%key:common::config_flow::error::unknown%]",
-      "invalid_mac": "Not a valid MAC address (expected e.g. C8:C9:A3:12:34:56).",
-      "mac_required": "The unit didn't answer discovery, so its MAC address is required.",
-      "mac_mismatch": "The unit at this address reports a different MAC address."
+      "invalid_mac": "Not a valid MAC address (expected e.g. C8:C9:A3:12:34:56)."
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
