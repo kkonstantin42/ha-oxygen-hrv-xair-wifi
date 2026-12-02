@@ -1,29 +1,63 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Device is already configured",
-            "reconfigure_successful": "Reconfiguration was successful"
-        },
-        "error": {
-            "cannot_connect": "Failed to connect",
-            "unknown": "Unexpected error"
-        },
-        "step": {
-            "reconfigure": {
-                "data": {
-                    "host": "Host"
-                }
-            },
-            "user": {
-                "data": {
-                    "host": "Host"
-                }
-            }
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "pick_device": {
+        "description": "Select a discovered unit, or enter its IP address manually.",
+        "data": {
+          "device": "Unit"
         }
+      },
+      "manual": {
+        "description": "Enter the unit's IP address. Home Assistant will ask the unit for its MAC address.",
+        "data": {
+          "host": "Host"
+        }
+      },
+      "manual_mac": {
+        "description": "The unit at {host} answers, but didn't report its MAC address (UDP port 9000 may be blocked, e.g. Home Assistant in a container without that port, or the unit on another VLAN). Enter its MAC address: it's on the unit's label, in the Oxygen app's device scan, or in your router's client list.",
+        "data": {
+          "mac": "MAC address"
+        }
+      },
+      "discovery_confirm": {
+        "description": "Add the Oxygen HRV at {host} (MAC {mac}, firmware {firmware})?"
+      },
+      "reconfigure": {
+        "description": "Unit MAC address: {mac}. Current address: {current_host}. Address found by discovery: {discovered_host}.",
+        "data": {
+          "host": "Host"
+        }
+      },
+      "reconfigure_mac": {
+        "description": "The unit at {host} answers, but didn't report its MAC address. Enter it to link this entry to the unit, or leave it empty to only change the address.",
+        "data": {
+          "mac": "MAC address"
+        }
+      }
     },
-    "exceptions": {
-        "command_failed": {
-            "message": "Failed to send command to Oxygen HRV at {host}"
-        }
+    "error": {
+      "cannot_connect": "Failed to connect",
+      "unknown": "Unexpected error",
+      "invalid_mac": "Not a valid MAC address (expected e.g. C8:C9:A3:12:34:56)."
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "already_in_progress": "Configuration flow is already in progress",
+      "reconfigure_successful": "Re-configuration was successful",
+      "wrong_device": "The unit at this address is a different Oxygen HRV than the one configured in this entry.",
+      "unknown_device": "Not a known Oxygen HRV unit."
     }
+  },
+  "issues": {
+    "mac_conflict": {
+      "title": "Oxygen HRV {title} can't be linked to its MAC address",
+      "description": "The unit's MAC address {mac} is already used by another Oxygen HRV entry or its entities. The same unit is probably configured twice: remove the duplicate entry, then restart Home Assistant."
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Failed to send command to Oxygen HRV at {host}"
+    }
+  }
 }
