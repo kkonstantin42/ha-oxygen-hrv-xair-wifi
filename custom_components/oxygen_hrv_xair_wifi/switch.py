@@ -15,7 +15,7 @@ from time import monotonic
 _LOGGER = logging.getLogger(__name__)
 
 # The device reports a boost start/stop in GA 2-10 s after the command.
-BOOST_CONFIRM_TIMEOUT_S = 30
+BOOST_CONFIRM_TIMEOUT_S = 20
 
 async def async_setup_entry(
 		hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
