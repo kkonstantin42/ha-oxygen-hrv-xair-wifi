@@ -8,7 +8,14 @@
     "@kkonstantin42"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "network"
+  ],
+  "dhcp": [
+    {
+      "registered_devices": true
+    }
+  ],
   "documentation": "https://github.com/kkonstantin42/ha-oxygen-hrv-xair-wifi",
   "integration_type": "device",
   "iot_class": "local_polling",

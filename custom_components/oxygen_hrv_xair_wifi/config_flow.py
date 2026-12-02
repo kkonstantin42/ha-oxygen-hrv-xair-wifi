@@ -3,81 +3,341 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Self
 
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+)
+from homeassistant.const import CONF_DEVICE, CONF_HOST
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.httpx_client import get_async_client
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+from homeassistant.helpers.typing import DiscoveryInfoType
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.httpx_client import get_async_client
-
-from .const import DOMAIN
+from .const import CONF_FIRMWARE, CONF_MAC, DOMAIN
+from .discovery import (
+    OxygenDiscovery,
+    async_cache_discovery,
+    async_discover_device,
+    async_discover_devices,
+    normalize_mac,
+)
+from .identity import entry_registry_key
 from .oxygen_client import CannotConnect, OxygenHrvDevice
 
 _LOGGER = logging.getLogger(__name__)
 
-STEP_USER_DATA_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str})
+TITLE = "Oxygen HRV"
+MANUAL = "manual"
 
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
-    """Validate the user input allows us to connect.
-
-    Raises CannotConnect if the device at the given host is not reachable.
-    """
-    device = OxygenHrvDevice(data[CONF_HOST], get_async_client(hass))
-    await device.fetch_state()
-    return {"title": "Oxygen HRV"}
+async def validate_input(hass: HomeAssistant, host: str) -> None:
+    """Raise CannotConnect if the unit at host does not answer cmd?GA."""
+    await OxygenHrvDevice(host, get_async_client(hass)).fetch_state()
 
 
 class ConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for oxygen_hrv."""
 
     VERSION = 1
+    MINOR_VERSION = 2
+
+    host: str | None = None
+
+    def __init__(self) -> None:
+        """Initialize the flow."""
+        self._discovered: dict[str, OxygenDiscovery] = {}
+        self._discovery: OxygenDiscovery | None = None
+        self._reconfigure_found_host: str | None = None
+
+    def is_matching(self, other_flow: Self) -> bool:
+        """Return True if other_flow is for the same unit."""
+        return other_flow.host == self.host
+
+    def _async_update_legacy_entry(self, mac: str, host: str) -> bool:
+        """Return True if a pre-discovery entry (no MAC yet) already covers this unit.
+
+        That entry still uses the legacy key; if it equals this MAC, or the host
+        matches, adding the unit again would duplicate its entities. Point the old
+        entry at the host and let its setup link the MAC instead.
+        """
+        for entry in self._async_current_entries(include_ignore=False):
+            if CONF_MAC in entry.data:
+                continue
+            if entry.data.get(CONF_HOST) == host or entry_registry_key(entry) == mac:
+                async_cache_discovery(
+                    self.hass, OxygenDiscovery(host, mac, self._firmware_for(mac))
+                )
+                if entry.data.get(CONF_HOST) != host:
+                    self.hass.config_entries.async_update_entry(
+                        entry, data={**entry.data, CONF_HOST: host}
+                    )
+                if entry.state in (
+                    ConfigEntryState.LOADED,
+                    ConfigEntryState.SETUP_RETRY,
+                ):
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return True
+        return False
+
+    def _firmware_for(self, mac: str) -> str:
+        if self._discovery is not None and self._discovery.mac == mac:
+            return self._discovery.firmware
+        if (found := self._discovered.get(format_mac(mac))) is not None:
+            return found.firmware
+        return ""
+
+    async def _async_finish(
+        self, host: str, mac: str, firmware: str | None
+    ) -> ConfigFlowResult:
+        """Create the entry for a unit whose MAC is known."""
+        await self.async_set_unique_id(format_mac(mac), raise_on_progress=False)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        if self._async_update_legacy_entry(mac, host):
+            return self.async_abort(reason="already_configured")
+        data = {CONF_HOST: host, CONF_MAC: mac}
+        if firmware:
+            data[CONF_FIRMWARE] = firmware
+        return self.async_create_entry(title=TITLE, data=data)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle the initial step."""
+        """Scan the network, then offer the units found or manual entry."""
+        configured_ids = self._async_current_ids(include_ignore=False)
+        configured_hosts = {
+            entry.data.get(CONF_HOST)
+            for entry in self._async_current_entries(include_ignore=False)
+        }
+        self._discovered = {
+            format_mac(device.mac): device
+            for device in await async_discover_devices(self.hass)
+            if format_mac(device.mac) not in configured_ids
+            and device.host not in configured_hosts
+        }
+        if not self._discovered:
+            return await self.async_step_manual()
+        return await self.async_step_pick_device()
+
+    async def async_step_pick_device(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a discovered unit, or go to manual entry."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            if (choice := user_input[CONF_DEVICE]) == MANUAL:
+                return await self.async_step_manual()
+            device = self._discovered[choice]
             try:
-                info = await validate_input(self.hass, user_input)
+                await validate_input(self.hass, device.host)
             except CannotConnect:
                 errors["base"] = "cannot_connect"
             except Exception:  # pylint: disable=broad-except
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
-                return self.async_create_entry(title=info["title"], data=user_input)
+                return await self._async_finish(
+                    device.host, device.mac, device.firmware
+                )
+
+        options = {
+            mac: f"{device.host} (MAC {device.mac}, firmware {device.firmware})"
+            for mac, device in self._discovered.items()
+        }
+        options[MANUAL] = "Enter IP address manually"
+        return self.async_show_form(
+            step_id="pick_device",
+            data_schema=vol.Schema({vol.Required(CONF_DEVICE): vol.In(options)}),
+            errors=errors,
+        )
+
+    async def async_step_manual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Enter the IP address; the MAC is needed only if the unit can't be probed."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            typed = (user_input.get(CONF_MAC) or "").strip()
+            typed_mac = normalize_mac(typed) if typed else None
+            if typed and typed_mac is None:
+                errors[CONF_MAC] = "invalid_mac"
+            else:
+                try:
+                    await validate_input(self.hass, host)
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except Exception:  # pylint: disable=broad-except
+                    _LOGGER.exception("Unexpected exception")
+                    errors["base"] = "unknown"
+                else:
+                    found = await async_discover_device(self.hass, host)
+                    if found and typed_mac and found.mac != typed_mac:
+                        errors[CONF_MAC] = "mac_mismatch"
+                    elif found:
+                        self._discovery = found
+                        return await self._async_finish(host, found.mac, found.firmware)
+                    elif typed_mac:
+                        return await self._async_finish(host, typed_mac, None)
+                    else:
+                        errors[CONF_MAC] = "mac_required"
+
+        schema = vol.Schema({vol.Required(CONF_HOST): str, vol.Optional(CONF_MAC): str})
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_integration_discovery(
+        self, discovery_info: DiscoveryInfoType
+    ) -> ConfigFlowResult:
+        """Handle a unit found by the background scan."""
+        device = OxygenDiscovery(
+            host=discovery_info[CONF_HOST],
+            mac=discovery_info[CONF_MAC],
+            firmware=discovery_info.get(CONF_FIRMWARE, ""),
+        )
+        await self.async_set_unique_id(format_mac(device.mac))
+        updates = {CONF_HOST: device.host}
+        if device.firmware:
+            updates[CONF_FIRMWARE] = device.firmware
+        self._abort_if_unique_id_configured(updates=updates)
+        self._discovery = device
+        if self._async_update_legacy_entry(device.mac, device.host):
+            return self.async_abort(reason="already_configured")
+
+        self.host = device.host
+        if self.hass.config_entries.flow.async_has_matching_flow(self):
+            return self.async_abort(reason="already_in_progress")
+        self.context["title_placeholders"] = {"name": f"{TITLE} ({device.host})"}
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_dhcp(
+        self, discovery_info: DhcpServiceInfo
+    ) -> ConfigFlowResult:
+        """Follow a DHCP address change of an already registered unit."""
+        mac = normalize_mac(discovery_info.macaddress)
+        if mac is None:
+            return self.async_abort(reason="unknown_device")
+        await self.async_set_unique_id(format_mac(mac))
+        self._abort_if_unique_id_configured(updates={CONF_HOST: discovery_info.ip})
+        # The matcher only covers registered devices, which have an entry.
+        return self.async_abort(reason="unknown_device")
+
+    async def async_step_discovery_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm adding a discovered unit."""
+        device = self._discovery
+        assert device is not None
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                await validate_input(self.hass, device.host)
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception("Unexpected exception")
+                errors["base"] = "unknown"
+            else:
+                return await self._async_finish(
+                    device.host, device.mac, device.firmware
+                )
 
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors
+            step_id="discovery_confirm",
+            description_placeholders={
+                "host": device.host,
+                "mac": device.mac,
+                "firmware": device.firmware,
+            },
+            errors=errors,
         )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle reconfiguration of the host (e.g. changed IP address)."""
+        """Change the host (e.g. after an IP change); scans for the unit first."""
         errors: dict[str, str] = {}
-        reconfigure_entry = self._get_reconfigure_entry()
-        if user_input is not None:
-            try:
-                await validate_input(self.hass, user_input)
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-            else:
-                return self.async_update_reload_and_abort(
-                    reconfigure_entry, data_updates=user_input
-                )
+        entry = self._get_reconfigure_entry()
+        entry_mac: str | None = entry.data.get(CONF_MAC)
 
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            typed = (user_input.get(CONF_MAC) or "").strip()
+            typed_mac = normalize_mac(typed) if typed else None
+            if typed and typed_mac is None:
+                errors[CONF_MAC] = "invalid_mac"
+            else:
+                try:
+                    await validate_input(self.hass, host)
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except Exception:  # pylint: disable=broad-except
+                    _LOGGER.exception("Unexpected exception")
+                    errors["base"] = "unknown"
+                else:
+                    found = await async_discover_device(self.hass, host)
+                    if found and typed_mac and found.mac != typed_mac:
+                        errors[CONF_MAC] = "mac_mismatch"
+                    else:
+                        return await self._async_finish_reconfigure(
+                            entry, host, found, typed_mac
+                        )
+
+        if user_input is None and entry_mac:
+            # Scan once per flow; an error redisplay keeps the result.
+            for device in await async_discover_devices(self.hass):
+                if device.mac == entry_mac:
+                    self._reconfigure_found_host = device.host
+                    break
+        suggested: dict[str, Any] = user_input or {
+            CONF_HOST: self._reconfigure_found_host or entry.data[CONF_HOST]
+        }
+        discovered_host = self._reconfigure_found_host or "-"
+
+        fields: dict[Any, Any] = {vol.Required(CONF_HOST): str}
+        if not entry_mac:
+            fields[vol.Optional(CONF_MAC)] = str
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                STEP_USER_DATA_SCHEMA, reconfigure_entry.data
+                vol.Schema(fields), suggested
             ),
+            description_placeholders={
+                "mac": entry_mac or "unknown (enter it below if discovery fails)",
+                "current_host": entry.data[CONF_HOST],
+                "discovered_host": discovered_host,
+            },
             errors=errors,
         )
+
+    async def _async_finish_reconfigure(
+        self,
+        entry: ConfigEntry,
+        host: str,
+        found: OxygenDiscovery | None,
+        typed_mac: str | None,
+    ) -> ConfigFlowResult:
+        data_updates: dict[str, Any] = {CONF_HOST: host}
+        if found is not None:
+            if entry.unique_id is not None:
+                await self.async_set_unique_id(format_mac(found.mac))
+                self._abort_if_unique_id_mismatch(reason="wrong_device")
+            if found.firmware:
+                data_updates[CONF_FIRMWARE] = found.firmware
+        mac = found.mac if found is not None else typed_mac
+        if mac is not None and CONF_MAC not in entry.data:
+            # The MAC is linked (and registries re-keyed) by setup after the
+            # reload, before any entity is created.
+            async_cache_discovery(
+                self.hass,
+                OxygenDiscovery(host, mac, found.firmware if found else ""),
+            )
+        return self.async_update_reload_and_abort(entry, data_updates=data_updates)

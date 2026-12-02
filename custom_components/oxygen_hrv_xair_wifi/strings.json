@@ -1,24 +1,50 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
-      "user": {
+      "pick_device": {
+        "description": "Select a discovered unit, or enter its IP address manually.",
         "data": {
-          "host": "[%key:common::config_flow::data::host%]"
+          "device": "Unit"
         }
       },
-      "reconfigure": {
+      "manual": {
+        "description": "Enter the unit's IP address. The MAC address is only needed if the unit doesn't answer discovery (e.g. on another VLAN, or Home Assistant runs in a container without UDP port 9000). The Oxygen app's device scan shows it, or check your router.",
         "data": {
-          "host": "[%key:common::config_flow::data::host%]"
+          "host": "[%key:common::config_flow::data::host%]",
+          "mac": "MAC address"
+        }
+      },
+      "discovery_confirm": {
+        "description": "Add the Oxygen HRV at {host} (MAC {mac}, firmware {firmware})?"
+      },
+      "reconfigure": {
+        "description": "Unit MAC address: {mac}. Current address: {current_host}. Address found by discovery: {discovered_host}.",
+        "data": {
+          "host": "[%key:common::config_flow::data::host%]",
+          "mac": "MAC address"
         }
       }
     },
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "invalid_mac": "Not a valid MAC address (expected e.g. C8:C9:A3:12:34:56).",
+      "mac_required": "The unit didn't answer discovery, so its MAC address is required.",
+      "mac_mismatch": "The unit at this address reports a different MAC address."
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
-      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
+      "already_in_progress": "[%key:common::config_flow::abort::already_in_progress%]",
+      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]",
+      "wrong_device": "The unit at this address is a different Oxygen HRV than the one configured in this entry.",
+      "unknown_device": "Not a known Oxygen HRV unit."
+    }
+  },
+  "issues": {
+    "mac_conflict": {
+      "title": "Oxygen HRV {title} can't be linked to its MAC address",
+      "description": "The unit's MAC address {mac} is already used by another Oxygen HRV entry or its entities. The same unit is probably configured twice: remove the duplicate entry, then restart Home Assistant."
     }
   },
   "exceptions": {
