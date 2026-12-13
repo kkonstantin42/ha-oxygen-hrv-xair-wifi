@@ -72,7 +72,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
     hass.data.setdefault(DOMAIN, {})
 
-    device = OxygenHrvDevice(host, get_async_client(hass), entry_registry_key(entry))
+    device = OxygenHrvDevice(
+        host,
+        get_async_client(hass),
+        entry_registry_key(entry),
+        entry.data.get(CONF_FIRMWARE),
+    )
     coordinator = OxygenHrvCoordinator(hass, entry, device)
     await coordinator.async_config_entry_first_refresh()
 
@@ -133,6 +138,7 @@ async def _async_link_mac(
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_FIRMWARE: found.firmware}
         )
+        device.firmware = found.firmware
     device.mac_address = entry_registry_key(entry)
     coordinator.update_device_info()
 

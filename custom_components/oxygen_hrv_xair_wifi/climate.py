@@ -67,7 +67,7 @@ class OxygenHrvClimateEntity(CoordinatorEntity, ClimateEntity):
         self.async_write_ha_state()
 
     @property
-    def native_current_temperature(self) -> float:
+    def native_current_temperature(self) -> float | None:
         """Return the current indoors temperature."""
         return self.device.ga_data.current_indoors_temperature()
 
