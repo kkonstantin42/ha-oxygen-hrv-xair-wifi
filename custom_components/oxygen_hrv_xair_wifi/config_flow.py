@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
 )
 from homeassistant.const import CONF_DEVICE, CONF_HOST
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
@@ -60,17 +60,34 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         """Return True if other_flow is for the same unit."""
         return other_flow.host == self.host
 
-    def _async_update_legacy_entry(self, mac: str, host: str) -> bool:
+    def _async_update_legacy_entry(
+        self, mac: str, host: str, *, unit_moved: bool = False
+    ) -> bool:
         """Return True if a pre-discovery entry (no MAC yet) already covers this unit.
 
-        That entry still uses the legacy key; if it equals this MAC, or the host
-        matches, adding the unit again would duplicate its entities. Point the old
-        entry at the host and let its setup link the MAC instead.
+        That entry still uses the legacy key; if it equals this MAC, the host
+        matches, or it is the only such entry and can't reach its unit, adding the
+        unit again would duplicate its entities. Point the old entry at the host and
+        let its setup link the MAC instead.
         """
-        for entry in self._async_current_entries(include_ignore=False):
-            if CONF_MAC in entry.data:
-                continue
-            if entry.data.get(CONF_HOST) == host or entry_registry_key(entry) == mac:
+        unlinked = [
+            entry
+            for entry in self._async_current_entries(include_ignore=False)
+            if CONF_MAC not in entry.data
+        ]
+        for entry in unlinked:
+            if (
+                entry.data.get(CONF_HOST) == host
+                or entry_registry_key(entry) == mac
+                # Background discovery only: releases before discovery gave every
+                # unit the same key, so a setup had one unit. If that entry can't
+                # reach its unit, the unit found elsewhere is it, at a new IP.
+                or (
+                    unit_moved
+                    and len(unlinked) == 1
+                    and self._async_entry_unreachable(entry)
+                )
+            ):
                 async_cache_discovery(
                     self.hass, OxygenDiscovery(host, mac, self._firmware_for(mac))
                 )
@@ -85,6 +102,16 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                     self.hass.config_entries.async_schedule_reload(entry.entry_id)
                 return True
         return False
+
+    @callback
+    def _async_entry_unreachable(self, entry: ConfigEntry) -> bool:
+        """Return True if the entry is set up but can't reach its unit."""
+        if entry.state is ConfigEntryState.SETUP_RETRY:
+            return True
+        if entry.state is not ConfigEntryState.LOADED:
+            return False  # e.g. disabled by the user
+        coordinator = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        return coordinator is not None and not coordinator.last_update_success
 
     def _firmware_for(self, mac: str) -> str:
         if self._discovery is not None and self._discovery.mac == mac:
@@ -142,6 +169,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
+                # The card may predate the old entry failing (its first setup
+                # was still running): check again before adding a duplicate.
+                if self._async_update_legacy_entry(
+                    device.mac, device.host, unit_moved=True
+                ):
+                    return self.async_abort(reason="already_configured")
                 return await self._async_finish(
                     device.host, device.mac, device.firmware
                 )
@@ -227,7 +260,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             updates[CONF_FIRMWARE] = device.firmware
         self._abort_if_unique_id_configured(updates=updates)
         self._discovery = device
-        if self._async_update_legacy_entry(device.mac, device.host):
+        if self._async_update_legacy_entry(device.mac, device.host, unit_moved=True):
             return self.async_abort(reason="already_configured")
 
         self.host = device.host
@@ -264,6 +297,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
+                # The card may predate the old entry failing (its first setup
+                # was still running): check again before adding a duplicate.
+                if self._async_update_legacy_entry(
+                    device.mac, device.host, unit_moved=True
+                ):
+                    return self.async_abort(reason="already_configured")
                 return await self._async_finish(
                     device.host, device.mac, device.firmware
                 )

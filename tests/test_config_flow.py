@@ -6,6 +6,7 @@ from homeassistant.config_entries import (
     SOURCE_DHCP,
     SOURCE_INTEGRATION_DISCOVERY,
     SOURCE_USER,
+    ConfigEntryState,
 )
 from homeassistant.const import CONF_DEVICE, CONF_HOST
 from homeassistant.core import HomeAssistant
@@ -203,6 +204,98 @@ async def test_discovery_of_legacy_entry_unit_at_new_ip(
     )
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == NEW_HOST
+
+
+async def test_discovery_of_only_unreachable_legacy_entry(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """The only old entry can't reach its unit: a unit found elsewhere is it."""
+    fake_net.unreachable.add(HOST)
+    entry = configured_entry(hass, mac=None)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    fake_net.add(host=NEW_HOST, mac=OTHER_MAC)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: OTHER_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == NEW_HOST
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data[CONF_MAC] == OTHER_MAC
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_card_shown_during_setup_confirmed_after_failure(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """The rescan of the failing first setup shows a card; confirming links."""
+    fake_net.unreachable.add(HOST)
+    fake_net.add(host=NEW_HOST, mac=OTHER_MAC)
+    entry = configured_entry(hass, mac=None)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert flow["step_id"] == "discovery_confirm"
+
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == NEW_HOST
+    assert entry.data[CONF_MAC] == OTHER_MAC
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_discovery_with_loaded_legacy_entry_is_new_unit(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """The old entry still reaches its unit: a different unit is offered."""
+    entry = configured_entry(hass, mac=None)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: OTHER_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+
+    assert result["step_id"] == "discovery_confirm"
+    assert entry.data[CONF_HOST] == HOST
+
+
+async def test_discovery_with_two_unreachable_legacy_entries(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """With two old entries it can't tell which one moved: offer the unit."""
+    fake_net.unreachable.update({HOST, "192.168.1.7"})
+    first = configured_entry(hass, mac=None)
+    second = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "192.168.1.7"}, version=1, minor_version=2
+    )
+    second.add_to_hass(hass)
+    await hass.config_entries.async_setup(first.entry_id)  # sets up both
+    await hass.async_block_till_done()
+    assert second.state is ConfigEntryState.SETUP_RETRY
+    fake_net.add(host=NEW_HOST, mac=OTHER_MAC)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: OTHER_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+
+    assert result["step_id"] == "discovery_confirm"
+    assert first.data[CONF_HOST] == HOST
+    assert second.data[CONF_HOST] == "192.168.1.7"
 
 
 async def test_dhcp_updates_host(hass: HomeAssistant, fake_net: FakeNetwork) -> None:

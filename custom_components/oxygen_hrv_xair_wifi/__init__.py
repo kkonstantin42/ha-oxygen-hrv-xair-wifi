@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
@@ -120,6 +121,12 @@ async def _async_link_mac(
             host,
         )
         return
+    ignored = hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, format_mac(found.mac)
+    )
+    if ignored is not None and ignored.source == SOURCE_IGNORE:
+        # The user once ignored this unit's discovery card; this entry is that unit.
+        await hass.config_entries.async_remove(ignored.entry_id)
     if not async_apply_mac(hass, entry, found.mac):
         return
     if found.firmware:

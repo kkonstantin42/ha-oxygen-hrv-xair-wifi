@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import (
@@ -28,6 +28,7 @@ from custom_components.oxygen_hrv_xair_wifi.const import (
     ISSUE_TRACKER_URL,
     LEGACY_MAC,
 )
+from custom_components.oxygen_hrv_xair_wifi.identity import async_apply_mac
 
 from .conftest import FIRMWARE, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
 
@@ -241,6 +242,93 @@ async def test_link_network_error_is_not_reported(
     assert CONF_MAC not in entry.data
     assert "network unreachable" in caplog.text
     assert ISSUE_TRACKER_URL not in caplog.text
+
+
+async def test_partial_rekey_is_rolled_back(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """A registry failure halfway leaves the entry fully on its old key."""
+    fake_net.add(mac=OTHER_MAC)
+    entry = legacy_entry(hass)
+    before = snapshot(hass, entry)
+    [device_before] = entry_devices(hass, entry)
+    ent_reg = er.async_get(hass)
+    real_update = ent_reg.async_update_entity
+    calls = 0
+
+    def flaky_update(entity_id, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise RuntimeError("registry broke")
+        return real_update(entity_id, **kwargs)
+
+    with patch.object(ent_reg, "async_update_entity", side_effect=flaky_update):
+        await setup(hass, entry)
+
+    assert snapshot(hass, entry) == before
+    assert CONF_MAC not in entry.data
+    [device] = entry_devices(hass, entry)
+    assert device.id == device_before.id
+    assert device.identifiers == {(DOMAIN, LEGACY_MAC)}
+    # No duplicates: exactly the original entities exist.
+    assert sorted(
+        s.entity_id for s in hass.states.async_all() if s.entity_id in before
+    ) == sorted(before)
+    assert not [s for s in hass.states.async_all() if s.entity_id.endswith("_2")]
+
+    # Linking succeeds on the next setup.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.data[CONF_MAC] == OTHER_MAC
+
+
+async def test_mac_already_connection_of_other_device(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """A router device owning the MAC as connection doesn't stop the re-key."""
+    fake_net.add(mac=OTHER_MAC)
+    entry = legacy_entry(hass)
+    before = snapshot(hass, entry)
+    dev_reg = dr.async_get(hass)
+    real_update = dev_reg.async_update_device
+
+    def update(device_id, **kwargs):
+        if "new_connections" in kwargs:
+            raise dr.DeviceConnectionCollisionError(
+                kwargs["new_connections"], device_id
+            )
+        return real_update(device_id, **kwargs)
+
+    with patch.object(dev_reg, "async_update_device", side_effect=update):
+        assert async_apply_mac(hass, entry, OTHER_MAC)
+
+    [device] = entry_devices(hass, entry)
+    assert device.identifiers == {(DOMAIN, OTHER_MAC)}
+    assert {e: (i, d) for e, (i, _, d) in snapshot(hass, entry).items()} == {
+        e: (i, d) for e, (i, _, d) in before.items()
+    }
+
+
+async def test_ignored_discovery_does_not_block_linking(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """An ignored discovery card of the same unit is removed, then linking runs."""
+    fake_net.add(mac=OTHER_MAC)
+    ignored = MockConfigEntry(
+        domain=DOMAIN,
+        source=SOURCE_IGNORE,
+        unique_id=dr.format_mac(OTHER_MAC),
+        data={},
+    )
+    ignored.add_to_hass(hass)
+    entry = legacy_entry(hass)
+
+    await setup(hass, entry)
+
+    assert entry.data[CONF_MAC] == OTHER_MAC
+    assert hass.config_entries.async_get_entry(ignored.entry_id) is None
+    assert not ir.async_get(hass).issues
 
 
 async def test_unit_offline_retries_setup(
