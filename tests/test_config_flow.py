@@ -1,0 +1,309 @@
+"""Config flow tests."""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import (
+    SOURCE_DHCP,
+    SOURCE_INTEGRATION_DISCOVERY,
+    SOURCE_USER,
+)
+from homeassistant.const import CONF_DEVICE, CONF_HOST
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.oxygen_hrv_xair_wifi.const import CONF_FIRMWARE, CONF_MAC, DOMAIN
+from custom_components.oxygen_hrv_xair_wifi.discovery import DATA_CACHE
+
+from .conftest import FIRMWARE, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
+
+NEW_HOST = "192.168.1.66"
+
+
+def configured_entry(
+    hass: HomeAssistant, mac: str | None = REAL_MAC
+) -> MockConfigEntry:
+    data = {CONF_HOST: HOST}
+    if mac:
+        data[CONF_MAC] = mac
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=data,
+        unique_id=format_mac(mac) if mac else None,
+        version=1,
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_user_picks_discovered_unit(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    fake_net.add()
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pick_device"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE: format_mac(REAL_MAC)}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {
+        CONF_HOST: HOST,
+        CONF_MAC: REAL_MAC,
+        CONF_FIRMWARE: FIRMWARE,
+    }
+    assert result["result"].unique_id == format_mac(REAL_MAC)
+
+
+async def test_user_pick_manual_option(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    fake_net.add()
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE: "manual"}
+    )
+    assert result["step_id"] == "manual"
+
+
+async def test_manual_probe_finds_mac(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Nothing broadcast-discovered, but the unicast probe answers."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["step_id"] == "manual"
+    fake_net.add()  # only reachable from now on
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MAC] == REAL_MAC
+
+
+async def test_manual_asks_mac_without_reply(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """The unit answers cmd?GA but not oxy?: a second step asks for the MAC."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert list(result["data_schema"].schema) == [CONF_HOST]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    assert result["step_id"] == "manual_mac"
+    assert result["description_placeholders"] == {"host": HOST}
+    assert result["errors"] == {}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_MAC: "nonsense"}
+    )
+    assert result["errors"] == {CONF_MAC: "invalid_mac"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_MAC: "aa-bb-cc-00-00-01"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_HOST: HOST, CONF_MAC: OTHER_MAC}
+    assert result["result"].unique_id == format_mac(OTHER_MAC)
+
+
+async def test_manual_cannot_connect(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    fake_net.unreachable.add(HOST)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    assert result["step_id"] == "manual"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_manual_legacy_entry_not_duplicated(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Adding the unit of a pre-discovery entry again aborts."""
+    configured_entry(hass, mac=None)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_MAC: OTHER_MAC}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_discovery_new_unit(hass: HomeAssistant, fake_net: FakeNetwork) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: HOST, CONF_MAC: REAL_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+    assert result["step_id"] == "discovery_confirm"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == format_mac(REAL_MAC)
+
+
+async def test_discovery_updates_host(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    entry = configured_entry(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: REAL_MAC, CONF_FIRMWARE: "0.404"},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == NEW_HOST
+    assert entry.data[CONF_FIRMWARE] == "0.404"
+
+
+async def test_discovery_of_legacy_entry_unit(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """A pre-discovery entry at the same host is not offered as a new unit."""
+    entry = configured_entry(hass, mac=None)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: HOST, CONF_MAC: OTHER_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.unique_id is None  # linked by setup, not by the flow
+    assert OTHER_MAC in hass.data[DATA_CACHE]
+
+
+async def test_discovery_of_legacy_entry_unit_at_new_ip(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """The legacy key matches the discovered MAC: follow the unit's new IP."""
+    entry = configured_entry(hass, mac=None)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: REAL_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == NEW_HOST
+
+
+async def test_dhcp_updates_host(hass: HomeAssistant, fake_net: FakeNetwork) -> None:
+    entry = configured_entry(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_DHCP},
+        data=DhcpServiceInfo(
+            ip=NEW_HOST, hostname="esp-858b8b", macaddress="c8c9a3858b8b"
+        ),
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == NEW_HOST
+
+
+async def test_reconfigure_suggests_discovered_host(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    entry = configured_entry(hass)
+    fake_net.add(host=NEW_HOST)
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    assert result["description_placeholders"]["discovered_host"] == NEW_HOST
+    schema_host = next(k for k in result["data_schema"].schema if k == CONF_HOST)
+    assert schema_host.description["suggested_value"] == NEW_HOST
+
+    # An error redisplay keeps the discovered address.
+    fake_net.unreachable.add("192.168.1.250")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "192.168.1.250"}
+    )
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["description_placeholders"]["discovered_host"] == NEW_HOST
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: NEW_HOST}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == NEW_HOST
+
+
+async def test_reconfigure_wrong_device(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    entry = configured_entry(hass)
+    fake_net.add(host=NEW_HOST, mac=OTHER_MAC)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: NEW_HOST}
+    )
+    assert result["reason"] == "wrong_device"
+    assert entry.data[CONF_HOST] == HOST
+
+
+async def test_reconfigure_legacy_entry_with_typed_mac(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """No reply: a typed MAC is handed to setup through the discovery cache."""
+    entry = configured_entry(hass, mac=None)
+    result = await entry.start_reconfigure_flow(hass)
+    assert list(result["data_schema"].schema) == [CONF_HOST]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: NEW_HOST}
+    )
+    assert result["step_id"] == "reconfigure_mac"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_MAC: "bad"}
+    )
+    assert result["errors"] == {CONF_MAC: "invalid_mac"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_MAC: OTHER_MAC}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == NEW_HOST
+    await hass.async_block_till_done()
+    assert entry.unique_id == format_mac(OTHER_MAC)
+
+
+async def test_reconfigure_legacy_entry_mac_left_empty(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Without a MAC the address still changes; the entry stays unlinked."""
+    entry = configured_entry(hass, mac=None)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: NEW_HOST}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == NEW_HOST
+    assert CONF_MAC not in entry.data
+
+
+async def test_reconfigure_linked_entry_without_reply(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """An entry with a MAC never asks for it, even if the unit doesn't reply."""
+    entry = configured_entry(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: NEW_HOST}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == NEW_HOST

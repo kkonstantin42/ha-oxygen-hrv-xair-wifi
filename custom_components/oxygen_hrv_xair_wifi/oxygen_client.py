@@ -3,6 +3,7 @@
 import httpx
 from .oxygen_ga_parser import parse_ga
 from .oxygen_ga_parser import GaData
+from .const import LEGACY_MAC
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -15,11 +16,14 @@ class OxygenHrvDevice:
     device_connected: bool = False
     timeout_s: int = 3
     ga_data: GaData | None = None
-    mac_address: str = "C8:C9:A3:85:8B:8B"
 
-    def __init__(self, host, client: httpx.AsyncClient) -> None:
+    def __init__(
+        self, host: str, client: httpx.AsyncClient, mac_address: str = LEGACY_MAC
+    ) -> None:
         self.host = "http://" + host.strip("/")
         self.client = client
+        # Registry key: device identifier and entity unique_id prefix.
+        self.mac_address = mac_address
 
     async def fetch_state(self) -> None:
         try:

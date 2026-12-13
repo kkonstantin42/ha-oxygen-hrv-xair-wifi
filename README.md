@@ -15,10 +15,25 @@ Integration can be installed using [HACS](https://hacs.xyz/).
 
 * Add this repository as a "Custom repository" in HACS. More details [here](https://hacs.xyz/docs/faq/custom_repositories).
 * Restart Home Assistant
-* Add "Oxygen HRV X-Air WiFi" integration in Home Assistant Settings menu.
-* Popup will appear prompting IP address of your Oxygen WiFi Controller. One way to find the IP address is by checking the 
-list of connected devices in the web interface of you router. Look for a device named similar to "ESP-858B8B".
+* After the restart Home Assistant looks for Oxygen units on your network. A unit it finds shows up as
+"Discovered" in Settings → Devices & services: click "Add" to set it up.
+* Or add the "Oxygen HRV X-Air WiFi" integration yourself in Settings → Devices & services. You get a list of the
+units found on your network, or you can enter the IP address of your Oxygen WiFi Controller manually. One way to
+find the IP address is the list of connected devices in your router's web interface: look for a device named
+similar to "ESP-858B8B".
+* With a manually entered IP address, Home Assistant asks the unit for its MAC address. Only if the unit doesn't
+reply (see [Discovery](#discovery) below) are you asked to enter the MAC address yourself. It's on the unit's
+label, in the Oxygen app's device scan, or in your router's list of connected devices.
 * A new device and a number of entities will be added to the Home Assistant.
+
+If the unit's IP address changes, Home Assistant normally finds it again by itself. You can also change it in
+Settings → Devices & services → Oxygen HRV X-Air WiFi → ⋮ → Reconfigure, which looks for the unit and suggests the
+address it found.
+
+### Discovery
+
+Units are found with the same UDP broadcast the Oxygen app uses (port 9000). Discovery is supported on
+Home Assistant OS and on Docker with `--network=host`. In other setups, add the unit by its IP address.
 
 ## Entities
 
