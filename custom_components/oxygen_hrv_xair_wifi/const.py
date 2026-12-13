@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 DOMAIN = "oxygen_hrv_xair_wifi"
+ISSUE_TRACKER_URL = "https://github.com/kkonstantin42/ha-oxygen-hrv-xair-wifi/issues"
 
 # Flow set on turn-on when the unit was switched off via flow 0 (vendor app's OFF).
 DEFAULT_ON_FLOW = 50

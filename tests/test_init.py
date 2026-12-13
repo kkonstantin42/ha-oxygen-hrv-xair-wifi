@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
@@ -20,7 +22,12 @@ from homeassistant.helpers import (
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.oxygen_hrv_xair_wifi.const import CONF_MAC, DOMAIN, LEGACY_MAC
+from custom_components.oxygen_hrv_xair_wifi.const import (
+    CONF_MAC,
+    DOMAIN,
+    ISSUE_TRACKER_URL,
+    LEGACY_MAC,
+)
 
 from .conftest import FIRMWARE, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
 
@@ -193,6 +200,47 @@ async def test_unreachable_at_upgrade_then_linked_later(
     assert {uid for _, uid, _ in snapshot(hass, entry).values()} == {
         f"{dr.format_mac(OTHER_MAC)}-{suffix}" for _, suffix, _ in LEGACY_ENTITIES
     }
+
+
+async def test_link_error_keeps_entry_working(
+    hass: HomeAssistant, fake_net: FakeNetwork, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A bug while linking is logged with a request to report it; setup goes on."""
+    fake_net.add(mac=OTHER_MAC)
+    entry = legacy_entry(hass)
+    before = snapshot(hass, entry)
+
+    with patch(
+        "custom_components.oxygen_hrv_xair_wifi.async_apply_mac",
+        side_effect=RuntimeError("boom"),
+    ):
+        await setup(hass, entry)
+
+    assert snapshot(hass, entry) == before
+    assert CONF_MAC not in entry.data
+    assert hass.states.get("fan.oxygen_hrv_xair_wifi") is not None
+    assert "Please report this at" in caplog.text
+    assert ISSUE_TRACKER_URL in caplog.text
+    assert "RuntimeError: boom" in caplog.text
+
+
+async def test_link_network_error_is_not_reported(
+    hass: HomeAssistant, fake_net: FakeNetwork, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A network error while probing is expected: no request to report it."""
+    entry = legacy_entry(hass)
+    before = snapshot(hass, entry)
+
+    with patch(
+        "custom_components.oxygen_hrv_xair_wifi.async_discover_device",
+        side_effect=OSError("network unreachable"),
+    ):
+        await setup(hass, entry)
+
+    assert snapshot(hass, entry) == before
+    assert CONF_MAC not in entry.data
+    assert "network unreachable" in caplog.text
+    assert ISSUE_TRACKER_URL not in caplog.text
 
 
 async def test_unit_offline_retries_setup(
