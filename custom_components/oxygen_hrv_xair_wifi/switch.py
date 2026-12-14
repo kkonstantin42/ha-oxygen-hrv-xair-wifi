@@ -38,7 +38,7 @@ class BoostEnabledSwitch(CoordinatorEntity, SwitchEntity):
 		self._attr_unique_id = format_mac(self.device.mac_address) + "-boostenabled"
 		self._attr_has_entity_name = True
 		self.entity_id = "switch." + DOMAIN + "_boost_enabled"
-		self._attr_name = "Oxygen HRV Boost Enabled"
+		self._attr_translation_key = "boost"
 		self._attr_device_info = coordinator.device_info
 		self.set_device_values()
 

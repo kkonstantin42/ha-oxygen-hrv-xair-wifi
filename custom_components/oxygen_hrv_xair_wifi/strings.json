@@ -59,5 +59,25 @@
     "command_failed": {
       "message": "Failed to send command to Oxygen HRV at {host}"
     }
+  },
+  "entity": {
+    "fan": {
+      "ventilation": {
+        "name": "Ventilation"
+      }
+    },
+    "number": {
+      "boost_flow": {
+        "name": "Boost flow"
+      },
+      "boost_time": {
+        "name": "Boost time"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      }
+    }
   }
 }
