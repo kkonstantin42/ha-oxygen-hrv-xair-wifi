@@ -91,3 +91,22 @@ async def test_broadcast_includes_configured_unit_subnet(
     [targets] = fake_net.scans
     assert "192.168.1.255" in targets
     assert "255.255.255.255" in targets
+
+
+async def test_busy_port_warns_once(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A busy UDP port is reported once as a warning, then only at debug level."""
+    with patch.object(
+        discovery, "_create_socket", side_effect=OSError("address in use")
+    ):
+        assert await discovery.async_discover_device(hass, "192.168.1.6") is None
+        assert await discovery.async_discover_device(hass, "192.168.1.6") is None
+
+    warnings = [
+        r
+        for r in caplog.records
+        if r.levelname == "WARNING" and "UDP port" in r.message
+    ]
+    assert len(warnings) == 1
+    assert "address in use" in warnings[0].message

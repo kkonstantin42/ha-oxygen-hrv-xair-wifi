@@ -33,6 +33,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DATA_LOCK = f"{DOMAIN}_discovery_lock"
 DATA_CACHE = f"{DOMAIN}_discovery_cache"
+DATA_BIND_WARNED = f"{DOMAIN}_discovery_bind_warned"
 
 SEND_REPEATS = 3
 SEND_INTERVAL = 1.0
@@ -120,8 +121,13 @@ async def _async_scan(
         try:
             sock = _create_socket()
         except OSError as err:
-            _LOGGER.debug(
-                "Cannot bind UDP port %s, discovery unavailable: %s",
+            # Warn once per run: scans repeat, and the cause rarely goes away.
+            log = _LOGGER.debug if hass.data.get(DATA_BIND_WARNED) else _LOGGER.warning
+            hass.data[DATA_BIND_WARNED] = True
+            log(
+                "Cannot listen on UDP port %s, so Oxygen HRV units can't be"
+                " discovered (%s). Another program may be using the port; units"
+                " can still be added and updated by IP address",
                 DISCOVERY_PORT,
                 err,
             )

@@ -8,6 +8,7 @@ registry rows are re-keyed in place, so entity_id, history and customisations st
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -77,7 +78,9 @@ def async_apply_mac(hass: HomeAssistant, entry: ConfigEntry, mac: str) -> bool:
     """Record the real MAC on the entry, re-keying registry rows if needed.
 
     Must run before the entry's platforms are set up. Returns True when the entry
-    now carries the MAC.
+    now carries the MAC. Either everything is re-keyed or nothing is: if a
+    registry update fails halfway, the rows already changed are restored before
+    the error is raised, so the entry keeps working on its old key.
     """
     mac = mac.upper()
     new_prefix = dr.format_mac(mac)
@@ -109,25 +112,42 @@ def async_apply_mac(hass: HomeAssistant, entry: ConfigEntry, mac: str) -> bool:
                 )
                 return False
 
-        for entity_id, new_unique_id in plan.items():
-            ent_reg.async_update_entity(entity_id, new_unique_id=new_unique_id)
-
         dev_reg = dr.async_get(hass)
         device, shared = _async_entry_device(dev_reg, entry, (DOMAIN, old_key.upper()))
-        if device is not None:
-            if shared:
+        undo: list[Callable[[], object]] = []
+        try:
+            if device is not None and not shared:
+                _async_rekey_device(dev_reg, device, mac, new_prefix)
+                undo.append(
+                    lambda: dev_reg.async_update_device(
+                        device.id,
+                        new_identifiers=device.identifiers,
+                        new_connections=device.connections,
+                    )
+                )
+            for entity_id, new_unique_id in plan.items():
+                old_unique_id = ent_reg.async_get(entity_id).unique_id
+                ent_reg.async_update_entity(entity_id, new_unique_id=new_unique_id)
+                undo.append(
+                    lambda entity_id=entity_id, old_unique_id=old_unique_id: (
+                        ent_reg.async_update_entity(
+                            entity_id, new_unique_id=old_unique_id
+                        )
+                    )
+                )
+            if device is not None and shared:
                 # HA < 2026.11: legacy device shared by several entries (two units
                 # configured with the hard-coded MAC): this entry gets its own device.
                 dev_reg.async_update_device(
                     device.id, remove_config_entry_id=entry.entry_id
                 )
-            else:
-                dev_reg.async_update_device(
-                    device.id,
-                    new_identifiers={(DOMAIN, mac)},
-                    new_connections=device.connections
-                    | {(dr.CONNECTION_NETWORK_MAC, new_prefix)},
-                )
+        except Exception:
+            for step in reversed(undo):
+                try:
+                    step()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.exception("Could not undo a partial Oxygen HRV re-key")
+            raise
         _LOGGER.info(
             "Re-keyed Oxygen HRV entry '%s' from %s to %s (%d entities)",
             entry.title,
@@ -141,3 +161,24 @@ def async_apply_mac(hass: HomeAssistant, entry: ConfigEntry, mac: str) -> bool:
         entry, unique_id=new_prefix, data={**entry.data, CONF_MAC: mac}
     )
     return True
+
+
+@callback
+def _async_rekey_device(
+    dev_reg: dr.DeviceRegistry, device: dr.DeviceEntry, mac: str, new_prefix: str
+) -> None:
+    """Give the entry's device the real MAC as identifier and, if free, connection.
+
+    Another integration (e.g. a router's device tracker) may already have a device
+    with this MAC as its connection; the identifier alone is enough then.
+    """
+    try:
+        dev_reg.async_update_device(
+            device.id,
+            new_identifiers={(DOMAIN, mac)},
+            new_connections=device.connections
+            | {(dr.CONNECTION_NETWORK_MAC, new_prefix)},
+        )
+    except dr.DeviceConnectionCollisionError:
+        _LOGGER.debug("MAC %s is already a connection of another device", mac)
+        dev_reg.async_update_device(device.id, new_identifiers={(DOMAIN, mac)})

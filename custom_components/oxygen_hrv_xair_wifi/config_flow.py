@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import Any, Self
 
@@ -12,7 +13,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
 )
 from homeassistant.const import CONF_DEVICE, CONF_HOST
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
@@ -34,6 +35,15 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Oxygen HRV"
 MANUAL = "manual"
+
+
+def is_ip_address(host: str) -> bool:
+    """Return True if host is a plain IP address (no name, port or path)."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 async def validate_input(hass: HomeAssistant, host: str) -> None:
@@ -60,21 +70,41 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         """Return True if other_flow is for the same unit."""
         return other_flow.host == self.host
 
-    def _async_update_legacy_entry(self, mac: str, host: str) -> bool:
+    def _async_update_legacy_entry(
+        self, mac: str, host: str, *, unit_moved: bool = False
+    ) -> bool:
         """Return True if a pre-discovery entry (no MAC yet) already covers this unit.
 
-        That entry still uses the legacy key; if it equals this MAC, or the host
-        matches, adding the unit again would duplicate its entities. Point the old
-        entry at the host and let its setup link the MAC instead.
+        That entry still uses the legacy key; if it equals this MAC, the host
+        matches, or it is the only such entry and can't reach its unit, adding the
+        unit again would duplicate its entities. Point the old entry at the host and
+        let its setup link the MAC instead.
         """
-        for entry in self._async_current_entries(include_ignore=False):
-            if CONF_MAC in entry.data:
-                continue
-            if entry.data.get(CONF_HOST) == host or entry_registry_key(entry) == mac:
+        unlinked = [
+            entry
+            for entry in self._async_current_entries(include_ignore=False)
+            if CONF_MAC not in entry.data
+        ]
+        for entry in unlinked:
+            if (
+                entry.data.get(CONF_HOST) == host
+                or entry_registry_key(entry) == mac
+                # Background discovery only: releases before discovery gave every
+                # unit the same key, so a setup had one unit. If that entry can't
+                # reach its unit, the unit found elsewhere is it, at a new IP.
+                or (
+                    unit_moved
+                    and len(unlinked) == 1
+                    and is_ip_address(entry.data.get(CONF_HOST, ""))
+                    and self._async_entry_unreachable(entry)
+                )
+            ):
                 async_cache_discovery(
                     self.hass, OxygenDiscovery(host, mac, self._firmware_for(mac))
                 )
-                if entry.data.get(CONF_HOST) != host:
+                if entry.data.get(CONF_HOST) != host and is_ip_address(
+                    entry.data.get(CONF_HOST, "")
+                ):
                     self.hass.config_entries.async_update_entry(
                         entry, data={**entry.data, CONF_HOST: host}
                     )
@@ -85,6 +115,30 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                     self.hass.config_entries.async_schedule_reload(entry.entry_id)
                 return True
         return False
+
+    @callback
+    def _async_entry_unreachable(self, entry: ConfigEntry) -> bool:
+        """Return True if the entry is set up but can't reach its unit."""
+        if entry.state is ConfigEntryState.SETUP_RETRY:
+            return True
+        if entry.state is not ConfigEntryState.LOADED:
+            return False  # e.g. disabled by the user
+        coordinator = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        return coordinator is not None and not coordinator.last_update_success
+
+    @callback
+    def _host_update(self, host: str) -> dict[str, Any]:
+        """Return the update that follows the unit to host, if the entry allows it.
+
+        Only an entry whose host is a plain IP address follows the unit. A host
+        name, or an address with a port, is the user's choice and is kept.
+        """
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, self.unique_id
+        )
+        if entry is not None and not is_ip_address(entry.data.get(CONF_HOST, "")):
+            return {}
+        return {CONF_HOST: host}
 
     def _firmware_for(self, mac: str) -> str:
         if self._discovery is not None and self._discovery.mac == mac:
@@ -142,6 +196,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
+                # The card may predate the old entry failing (its first setup
+                # was still running): check again before adding a duplicate.
+                if self._async_update_legacy_entry(
+                    device.mac, device.host, unit_moved=True
+                ):
+                    return self.async_abort(reason="already_configured")
                 return await self._async_finish(
                     device.host, device.mac, device.firmware
                 )
@@ -222,12 +282,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             firmware=discovery_info.get(CONF_FIRMWARE, ""),
         )
         await self.async_set_unique_id(format_mac(device.mac))
-        updates = {CONF_HOST: device.host}
+        updates = self._host_update(device.host)
         if device.firmware:
             updates[CONF_FIRMWARE] = device.firmware
         self._abort_if_unique_id_configured(updates=updates)
         self._discovery = device
-        if self._async_update_legacy_entry(device.mac, device.host):
+        if self._async_update_legacy_entry(device.mac, device.host, unit_moved=True):
             return self.async_abort(reason="already_configured")
 
         self.host = device.host
@@ -244,7 +304,9 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         if mac is None:
             return self.async_abort(reason="unknown_device")
         await self.async_set_unique_id(format_mac(mac))
-        self._abort_if_unique_id_configured(updates={CONF_HOST: discovery_info.ip})
+        self._abort_if_unique_id_configured(
+            updates=self._host_update(discovery_info.ip)
+        )
         # The matcher only covers registered devices, which have an entry.
         return self.async_abort(reason="unknown_device")
 
@@ -264,6 +326,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
+                # The card may predate the old entry failing (its first setup
+                # was still running): check again before adding a duplicate.
+                if self._async_update_legacy_entry(
+                    device.mac, device.host, unit_moved=True
+                ):
+                    return self.async_abort(reason="already_configured")
                 return await self._async_finish(
                     device.host, device.mac, device.firmware
                 )
