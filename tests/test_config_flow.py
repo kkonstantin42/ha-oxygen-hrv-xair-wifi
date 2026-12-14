@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.oxygen_hrv_xair_wifi.const import CONF_FIRMWARE, CONF_MAC, DOMAIN
@@ -309,6 +310,64 @@ async def test_dhcp_updates_host(hass: HomeAssistant, fake_net: FakeNetwork) -> 
     )
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == NEW_HOST
+
+
+def entry_with_host(hass: HomeAssistant, host: str, mac: str | None = REAL_MAC):
+    data = {CONF_HOST: host}
+    if mac:
+        data[CONF_MAC] = mac
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=data,
+        unique_id=format_mac(mac) if mac else None,
+        version=1,
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.mark.parametrize("host", ["oxygen.lan", "192.168.1.6:8080"])
+async def test_discovery_keeps_host_name(
+    hass: HomeAssistant, fake_net: FakeNetwork, host: str
+) -> None:
+    """A host name or an address with a port is the user's choice: keep it."""
+    entry = entry_with_host(hass, host)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: REAL_MAC, CONF_FIRMWARE: "0.404"},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == host
+    assert entry.data[CONF_FIRMWARE] == "0.404"
+
+
+async def test_dhcp_keeps_host_name(hass: HomeAssistant, fake_net: FakeNetwork) -> None:
+    entry = entry_with_host(hass, "oxygen.lan")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_DHCP},
+        data=DhcpServiceInfo(
+            ip=NEW_HOST, hostname="esp-858b8b", macaddress="c8c9a3858b8b"
+        ),
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "oxygen.lan"
+
+
+async def test_legacy_entry_with_host_name_keeps_it(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """An old entry matched by the legacy key keeps its host name."""
+    entry = entry_with_host(hass, "oxygen.lan", mac=None)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_INTEGRATION_DISCOVERY},
+        data={CONF_HOST: NEW_HOST, CONF_MAC: REAL_MAC, CONF_FIRMWARE: FIRMWARE},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "oxygen.lan"
 
 
 async def test_reconfigure_suggests_discovered_host(

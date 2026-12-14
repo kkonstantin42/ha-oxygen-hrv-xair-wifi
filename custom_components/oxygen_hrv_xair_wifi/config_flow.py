@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import Any, Self
 
@@ -34,6 +35,15 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Oxygen HRV"
 MANUAL = "manual"
+
+
+def is_ip_address(host: str) -> bool:
+    """Return True if host is a plain IP address (no name, port or path)."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 async def validate_input(hass: HomeAssistant, host: str) -> None:
@@ -85,13 +95,16 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 or (
                     unit_moved
                     and len(unlinked) == 1
+                    and is_ip_address(entry.data.get(CONF_HOST, ""))
                     and self._async_entry_unreachable(entry)
                 )
             ):
                 async_cache_discovery(
                     self.hass, OxygenDiscovery(host, mac, self._firmware_for(mac))
                 )
-                if entry.data.get(CONF_HOST) != host:
+                if entry.data.get(CONF_HOST) != host and is_ip_address(
+                    entry.data.get(CONF_HOST, "")
+                ):
                     self.hass.config_entries.async_update_entry(
                         entry, data={**entry.data, CONF_HOST: host}
                     )
@@ -112,6 +125,20 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             return False  # e.g. disabled by the user
         coordinator = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
         return coordinator is not None and not coordinator.last_update_success
+
+    @callback
+    def _host_update(self, host: str) -> dict[str, Any]:
+        """Return the update that follows the unit to host, if the entry allows it.
+
+        Only an entry whose host is a plain IP address follows the unit. A host
+        name, or an address with a port, is the user's choice and is kept.
+        """
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, self.unique_id
+        )
+        if entry is not None and not is_ip_address(entry.data.get(CONF_HOST, "")):
+            return {}
+        return {CONF_HOST: host}
 
     def _firmware_for(self, mac: str) -> str:
         if self._discovery is not None and self._discovery.mac == mac:
@@ -255,7 +282,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             firmware=discovery_info.get(CONF_FIRMWARE, ""),
         )
         await self.async_set_unique_id(format_mac(device.mac))
-        updates = {CONF_HOST: device.host}
+        updates = self._host_update(device.host)
         if device.firmware:
             updates[CONF_FIRMWARE] = device.firmware
         self._abort_if_unique_id_configured(updates=updates)
@@ -277,7 +304,9 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         if mac is None:
             return self.async_abort(reason="unknown_device")
         await self.async_set_unique_id(format_mac(mac))
-        self._abort_if_unique_id_configured(updates={CONF_HOST: discovery_info.ip})
+        self._abort_if_unique_id_configured(
+            updates=self._host_update(discovery_info.ip)
+        )
         # The matcher only covers registered devices, which have an entry.
         return self.async_abort(reason="unknown_device")
 
