@@ -1,52 +1,47 @@
 from dataclasses import dataclass
-from enum import Enum, IntEnum
+from enum import IntEnum
 import math
 
 
-class Season(Enum):
-	SUMMER = 1
-	WINTER = 0
-
-
 class Generation(IntEnum):
-	"""WiFi dongle firmware generation, which decides the cmd?GA layout.
-
-	The vendor app picks the layout by firmware version: <= 0.2 is gen1,
-	0.2-0.3 gen2, >= 0.3 gen3, and an unknown version counts as 0.4.
-	"""
+	"""WiFi dongle firmware generation, which decides the cmd?GA layout."""
 
 	GEN1 = 1
 	GEN2 = 2
 	GEN3 = 3
 
 
+# Fewest fields each layout has: one past the highest index the vendor app reads.
 FIELD_COUNT = {Generation.GEN1: 19, Generation.GEN2: 32, Generation.GEN3: 38}
 
-# GA index of each field per generation (gen1, gen2, gen3); None: not reported.
-_INDEX: dict[str, tuple[int | None, int | None, int | None]] = {
-	"power_on": (0, 0, 0),
-	"flow": (1, 1, 1),
-	"target_temperature": (2, 2, 2),
-	"input_fan_speed": (None, 3, 3),
-	"output_fan_speed": (None, 4, 4),
-	"boost_flow": (4, 6, 6),
-	"boost_time": (5, 7, 7),
-	"boost_enabled": (None, 26, 26),
-	"filter_class_3_total_hours": (6, 11, 12),
-	"filter_class_5_total_hours": (7, 12, 13),
-	"filter_class_7_total_hours": (8, 13, 14),
-	"current_input_filter_type": (9, 14, 15),
-	"current_output_filter_type": (10, 15, 16),
-	"current_indoors_temperature": (14, 27, 32),
-	"current_indoors_humidity": (15, 28, 33),
-	"input_filter_hours_used": (16, 29, 34),
-	"output_filter_hours_used": (17, 30, 35),
-	"calendar": (18, 31, 37),
+GEN1, GEN2, GEN3 = Generation
+
+# GA index of each field per generation; a generation missing from a row
+# does not report that field.
+_INDEX: dict[str, dict[Generation, int]] = {
+	"power_on": {GEN1: 0, GEN2: 0, GEN3: 0},
+	"flow": {GEN1: 1, GEN2: 1, GEN3: 1},
+	"target_temperature": {GEN1: 2, GEN2: 2, GEN3: 2},
+	"input_fan_speed": {GEN2: 3, GEN3: 3},
+	"output_fan_speed": {GEN2: 4, GEN3: 4},
+	"boost_flow": {GEN1: 4, GEN2: 6, GEN3: 6},
+	"boost_time": {GEN1: 5, GEN2: 7, GEN3: 7},
+	"boost_enabled": {GEN2: 26, GEN3: 26},
+	"filter_class_3_total_hours": {GEN1: 6, GEN2: 11, GEN3: 12},
+	"filter_class_5_total_hours": {GEN1: 7, GEN2: 12, GEN3: 13},
+	"filter_class_7_total_hours": {GEN1: 8, GEN2: 13, GEN3: 14},
+	"current_input_filter_type": {GEN1: 9, GEN2: 14, GEN3: 15},
+	"current_output_filter_type": {GEN1: 10, GEN2: 15, GEN3: 16},
+	"current_indoors_temperature": {GEN1: 14, GEN2: 27, GEN3: 32},
+	"current_indoors_humidity": {GEN1: 15, GEN2: 28, GEN3: 33},
+	"input_filter_hours_used": {GEN1: 16, GEN2: 29, GEN3: 34},
+	"output_filter_hours_used": {GEN1: 17, GEN2: 30, GEN3: 35},
+	"calendar": {GEN1: 18, GEN2: 31, GEN3: 37},
 }
 
 # Fields the entities read; a malformed one fails the poll.
 _BOOL_FIELDS = ("power_on", "boost_enabled")
-_NUMBER_FIELDS = (
+_INT_FIELDS = (
 	"flow",
 	"target_temperature",
 	"boost_flow",
@@ -67,81 +62,58 @@ def to_bool(val: str | None) -> bool | None:
 			raise ValueError('Unknown boolean value: ' + val)
 
 
-def generation_from_firmware(firmware: str | None) -> Generation | None:
-	"""Generation for a firmware version such as "0.403"; None if unparsable."""
-	if not firmware:
-		return None
-	try:
-		version = float(firmware.strip())
-	except ValueError:
-		return None
-	if not math.isfinite(version):
-		return None
-	if version <= 0.2:
-		return Generation.GEN1
-	if version < 0.3:
-		return Generation.GEN2
-	return Generation.GEN3
+def generation_for_firmware(firmware: str | None) -> Generation:
+	"""GA layout for a firmware version such as "0.403", as the vendor app picks it.
 
-
-def generation_from_field_count(field_count: int) -> Generation | None:
-	"""Newest generation whose layout fits in field_count; None if too short."""
-	for generation in reversed(Generation):
-		if field_count >= FIELD_COUNT[generation]:
-			return generation
-	return None
-
-
-def _fits(generation: Generation, field_count: int) -> bool:
-	"""Whether a response of field_count fields can have the generation's layout."""
-	if field_count == FIELD_COUNT[generation]:
-		return True
-	return field_count > FIELD_COUNT[generation] and field_count not in FIELD_COUNT.values()
-
-
-def detect_generation(firmware: str | None, field_count: int) -> tuple[Generation, bool]:
-	"""Pick the GA layout: the firmware's, unless the field count says otherwise.
-
-	Returns the generation and whether the firmware version disagreed with the
-	field count (the field count wins then).
+	<= 0.2 is gen1 and below 0.3 gen2; anything else, including a missing or
+	unparsable version, is gen3 (the app assumes 0.4).
 	"""
-	from_count = generation_from_field_count(field_count)
-	from_firmware = generation_from_firmware(firmware)
-	if from_firmware is None:
-		return from_count or Generation.GEN3, False
-	if from_count is None or _fits(from_firmware, field_count):
-		return from_firmware, False
-	return from_count, True
+	try:
+		version = float(firmware)
+	except TypeError, ValueError:
+		return GEN3
+	if not math.isfinite(version):
+		return GEN3
+	if version <= 0.2:
+		return GEN1
+	if version < 0.3:
+		return GEN2
+	return GEN3
 
 
 @dataclass
 class GaData:
 	raw_list: list[str]
 	generation: Generation
-	firmware_mismatch: bool = False
+	firmware: str | None = None
 
 	def validate(self) -> None:
 		"""Raise ValueError if the response is truncated or a field the entities read is malformed."""
 		expected = FIELD_COUNT[self.generation]
 		if len(self.raw_list) < expected:
+			firmware = f"firmware {self.firmware}" if self.firmware else "unknown firmware"
 			raise ValueError(
-				f"Expected at least {expected} fields for {self.generation.name},"
-				f" got {len(self.raw_list)}"
+				f"{self.generation.name} layout ({firmware}) needs at least"
+				f" {expected} fields, got {len(self.raw_list)}"
 			)
 		for name in _BOOL_FIELDS:
 			value = self._field(name)
 			if value is not None and value not in ("0", "1"):
 				raise ValueError(f"Field {name} is not 0/1: {value!r}")
-		for name in _NUMBER_FIELDS:
+		for name in _INT_FIELDS:
 			value = self._field(name)
 			if value is not None:
 				int(value)
 
 	def _field(self, name: str) -> str | None:
-		ix = _INDEX[name][self.generation - 1]
+		ix = _INDEX[name].get(self.generation)
 		if ix is None or ix >= len(self.raw_list):
 			return None
 		return self.raw_list[ix]
+
+	def _required(self, name: str) -> str:
+		"""A field every generation reports; validate() guarantees it is there."""
+		return self.raw_list[_INDEX[name][self.generation]]
 
 	def _int(self, name: str) -> int | None:
 		value = self._field(name)
@@ -152,13 +124,13 @@ class GaData:
 		return None if value is None else int(value) / 10
 
 	def power_on(self) -> bool:
-		return to_bool(self._field("power_on"))
+		return self._required("power_on") == "1"
 
 	def flow(self) -> int:
-		return self._int("flow")
+		return int(self._required("flow"))
 
 	def target_temperature(self) -> int:
-		return self._int("target_temperature")
+		return int(self._required("target_temperature"))
 
 	def current_indoors_temperature(self) -> float | None:
 		return self._tenths("current_indoors_temperature")
@@ -208,49 +180,9 @@ class GaData:
 
 def parse_ga(data: str, firmware: str | None = None) -> GaData:
 	"""Parse a cmd?GA response; firmware is the dongle's version from discovery."""
-	raw_list = data.strip().replace("\r", "").replace("\n", ",").split(",")
-	generation, mismatch = detect_generation(firmware, len(raw_list))
-	return GaData(raw_list=raw_list, generation=generation, firmware_mismatch=mismatch)
-
-
-# Gen3 field meanings.
-mapping = {
-	0: "power_on",
-	1: "flow",
-	2: "targetTemperature",
-	3: "(balancing) input fan speed",
-	4: "(balancing) output fan speed",
-	5: "unknown1boostRelated",
-	6: "boostFlow",
-	7: "boostTime",
-	8: "unknown8",
-	9: "(service) toDiff",
-	10: "(service) efficiency",
-	11: "(service) defrostTime",
-	12: "filterClass3Hours",
-	13: "filterClass5Hours",
-	14: "filterClass7Hours",
-	15: "esamonoFiltroTipasInp",
-	16: "esamonoFiltroTipasSal",
-	17: "(service) drCrit",
-	18: "(service) eafLevel",
-	19: "(service) ceTime",
-	20: "(service) ceInterval",
-	21: "(service) dceEafDiff",
-	22: "(service) dceInterval",
-	23: "?",
-	24: "defrostFlag",
-	25: "frostFlag1",
-	26: "boostEnabled",
-	27: "season or state(?)",
-	28: "?",
-	29: "unknown3BypassRelated",
-	30: "?",
-	31: "?",
-	32: "currentTemperature",
-	33: "currentHumidity",
-	34: "supplyFilterHoursUsed",
-	35: "exhaustFilterHoursUsed",
-	36: "unknown4VersionRelated",
-	37: "calendarEnabled",
-}
+	raw_list = [field.strip() for field in data.strip().replace("\n", ",").split(",")]
+	return GaData(
+		raw_list=raw_list,
+		generation=generation_for_firmware(firmware),
+		firmware=firmware,
+	)

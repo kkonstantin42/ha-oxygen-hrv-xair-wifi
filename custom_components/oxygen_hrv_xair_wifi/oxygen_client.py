@@ -1,7 +1,5 @@
 """Oxygen api."""
 
-import logging
-
 import httpx
 from .oxygen_ga_parser import parse_ga
 from .oxygen_ga_parser import GaData
@@ -10,8 +8,6 @@ from .const import LEGACY_MAC
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class OxygenHrvDevice:
@@ -34,7 +30,6 @@ class OxygenHrvDevice:
         self.mac_address = mac_address
         # Dongle firmware version from discovery; decides the cmd?GA layout.
         self.firmware = firmware
-        self._mismatch_logged = False
 
     async def fetch_state(self) -> None:
         try:
@@ -50,21 +45,11 @@ class OxygenHrvDevice:
         try:
             ga_data = parse_ga(response.text, self.firmware)
             ga_data.validate()
-        except Exception as e:
+        except ValueError as e:
             self.device_connected = False
             raise CannotConnect(
-                "Failed to parse Oxygen HRV response from " + self.host
+                f"Failed to parse Oxygen HRV response from {self.host}: {e}"
             ) from e
-        if ga_data.firmware_mismatch and not self._mismatch_logged:
-            self._mismatch_logged = True
-            _LOGGER.warning(
-                "Oxygen HRV at %s reports firmware %s but its status has %s fields;"
-                " reading it as %s",
-                self.host,
-                self.firmware,
-                len(ga_data.raw_list),
-                ga_data.generation.name,
-            )
         self.ga_data = ga_data
         self.device_connected = True
 

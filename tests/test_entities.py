@@ -72,9 +72,7 @@ async def test_entity_ids_and_names(
             GA_GEN1, "0.2", (19.8, 45, "90", "20.0", STATE_UNKNOWN), id="gen1"
         ),
         pytest.param(GA_GEN2, "0.25", (21.5, 60, "80", "25.0", "on"), id="gen2"),
-        pytest.param(
-            GA_GEN3, "0.403", (22.4, 55, "100", "20.0", "off"), id="gen3"
-        ),
+        pytest.param(GA_GEN3, "0.403", (22.4, 55, "100", "20.0", "off"), id="gen3"),
     ],
 )
 async def test_entities_per_generation(

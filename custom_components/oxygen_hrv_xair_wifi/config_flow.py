@@ -46,9 +46,11 @@ def is_ip_address(host: str) -> bool:
     return True
 
 
-async def validate_input(hass: HomeAssistant, host: str) -> None:
+async def validate_input(
+    hass: HomeAssistant, host: str, firmware: str | None = None
+) -> None:
     """Raise CannotConnect if the unit at host does not answer cmd?GA."""
-    await OxygenHrvDevice(host, get_async_client(hass)).fetch_state()
+    await OxygenHrvDevice(host, get_async_client(hass), firmware=firmware).fetch_state()
 
 
 class ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -189,7 +191,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_manual()
             device = self._discovered[choice]
             try:
-                await validate_input(self.hass, device.host)
+                await validate_input(self.hass, device.host, device.firmware)
             except CannotConnect:
                 errors["base"] = "cannot_connect"
             except Exception:  # pylint: disable=broad-except
@@ -224,9 +226,12 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            if (error := await self._async_check_host(host)) is not None:
+            # Discover first: the firmware decides how cmd?GA is read.
+            found = await async_discover_device(self.hass, host)
+            firmware = found.firmware if found else None
+            if (error := await self._async_check_host(host, firmware)) is not None:
                 errors["base"] = error
-            elif (found := await async_discover_device(self.hass, host)) is not None:
+            elif found is not None:
                 self._discovery = found
                 return await self._async_finish(host, found.mac, found.firmware)
             else:
@@ -261,10 +266,10 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_check_host(self, host: str) -> str | None:
+    async def _async_check_host(self, host: str, firmware: str | None) -> str | None:
         """Return an error key if the unit at host doesn't answer cmd?GA."""
         try:
-            await validate_input(self.hass, host)
+            await validate_input(self.hass, host, firmware)
         except CannotConnect:
             return "cannot_connect"
         except Exception:  # pylint: disable=broad-except
@@ -319,7 +324,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                await validate_input(self.hass, device.host)
+                await validate_input(self.hass, device.host, device.firmware)
             except CannotConnect:
                 errors["base"] = "cannot_connect"
             except Exception:  # pylint: disable=broad-except
@@ -356,10 +361,11 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            if (error := await self._async_check_host(host)) is not None:
+            found = await async_discover_device(self.hass, host)
+            firmware = found.firmware if found else entry.data.get(CONF_FIRMWARE)
+            if (error := await self._async_check_host(host, firmware)) is not None:
                 errors["base"] = error
             else:
-                found = await async_discover_device(self.hass, host)
                 if found is None and not entry_mac:
                     # Not linked to a MAC yet and the unit didn't report it.
                     self._probed_host = host
