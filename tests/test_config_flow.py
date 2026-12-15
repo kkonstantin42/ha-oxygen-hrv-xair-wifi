@@ -19,7 +19,15 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.oxygen_hrv_xair_wifi.const import CONF_FIRMWARE, CONF_MAC, DOMAIN
 from custom_components.oxygen_hrv_xair_wifi.discovery import DATA_CACHE
 
-from .conftest import FIRMWARE, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
+from .conftest import (
+    FIRMWARE,
+    GA_GEN1,
+    GA_GEN2,
+    HOST,
+    OTHER_MAC,
+    REAL_MAC,
+    FakeNetwork,
+)
 
 NEW_HOST = "192.168.1.66"
 
@@ -90,6 +98,44 @@ async def test_manual_probe_finds_mac(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_MAC] == REAL_MAC
+
+
+@pytest.mark.parametrize(
+    ("ga", "firmware"),
+    [pytest.param(GA_GEN1, "0.2", id="gen1"), pytest.param(GA_GEN2, "0.25", id="gen2")],
+)
+async def test_user_adds_old_firmware_unit(
+    hass: HomeAssistant, fake_net: FakeNetwork, ga: str, firmware: str
+) -> None:
+    """The discovered firmware decides how the check reads cmd?GA."""
+    fake_net.ga = ga
+    fake_net.add(firmware=firmware)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE: "manual"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_FIRMWARE] == firmware
+
+
+async def test_manual_old_firmware_without_reply(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Without a discovery reply the gen3 layout is assumed: an old unit can't be checked."""
+    fake_net.ga = GA_GEN2
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    assert result["step_id"] == "manual"
+    assert result["errors"] == {"base": "cannot_connect"}
 
 
 async def test_manual_asks_mac_without_reply(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from unittest.mock import patch
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
@@ -23,6 +24,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.oxygen_hrv_xair_wifi.const import (
+    CONF_FIRMWARE,
     CONF_MAC,
     DOMAIN,
     ISSUE_TRACKER_URL,
@@ -30,7 +32,7 @@ from custom_components.oxygen_hrv_xair_wifi.const import (
 )
 from custom_components.oxygen_hrv_xair_wifi.identity import async_apply_mac
 
-from .conftest import FIRMWARE, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
+from .conftest import FIRMWARE, GA_GEN2, HOST, OTHER_MAC, REAL_MAC, FakeNetwork
 
 LEGACY_PREFIX = dr.format_mac(LEGACY_MAC)
 # (domain, unique_id suffix, entity_id) exactly as created by releases <= 0.2.x
@@ -414,3 +416,46 @@ async def test_new_entry_is_not_rekeyed(
         for _, uid, _ in snapshot(hass, entry).values()
     )
     assert len(snapshot(hass, entry)) == len(LEGACY_ENTITIES)
+
+
+def entry_without_firmware(hass: HomeAssistant) -> MockConfigEntry:
+    """An entry added by MAC because the unit didn't answer discovery then."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: HOST, CONF_MAC: REAL_MAC},
+        unique_id=dr.format_mac(REAL_MAC),
+        version=1,
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.mark.parametrize(
+    "make_entry",
+    [
+        pytest.param(legacy_entry, id="legacy"),
+        pytest.param(entry_without_firmware, id="no-firmware"),
+    ],
+)
+async def test_firmware_learned_before_first_poll(
+    hass: HomeAssistant,
+    fake_net: FakeNetwork,
+    make_entry: Callable[[HomeAssistant], MockConfigEntry],
+) -> None:
+    """A gen2 unit without a stored firmware is read with the discovered one."""
+    fake_net.ga = GA_GEN2
+    fake_net.add(firmware="0.25")
+    entry = make_entry(hass)
+
+    await setup(hass, entry)
+
+    assert entry.data[CONF_FIRMWARE] == "0.25"
+    [device] = entry_devices(hass, entry)
+    assert device.sw_version == "0.25"
+    assert (
+        hass.states.get("climate.oxygen_hrv_xair_wifi").attributes[
+            "current_temperature"
+        ]
+        == 21.5
+    )

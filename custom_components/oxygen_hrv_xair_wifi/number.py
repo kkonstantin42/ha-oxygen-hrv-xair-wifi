@@ -91,4 +91,5 @@ class BoostTimeNumber(CoordinatorEntity, NumberEntity):
 
 	def set_device_values(self) -> None:
 		"""Set entity state from device."""
-		self._attr_native_value = float(self.device.ga_data.boost_time())
+		boost_time = self.device.ga_data.boost_time()
+		self._attr_native_value = None if boost_time is None else float(boost_time)
