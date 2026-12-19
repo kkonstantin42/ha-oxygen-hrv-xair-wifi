@@ -87,6 +87,7 @@ NEW_SUFFIXES = [
         "filter_used",
         "filter_hours_used",
         "filter_hours_remaining",
+        "filter_interval",
         "filter_type",
         "filter_reset",
     )

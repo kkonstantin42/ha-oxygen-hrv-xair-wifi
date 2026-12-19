@@ -58,6 +58,8 @@ replacement interval has passed, in %. It stops at 100 %, which means the filter
 * Filter hours used (**sensor.oxygen_hrv_x_air_supply_filter_hours_used**, ...) - hours counted since the filter was last
 reset. The unit stops counting at 4464 hours.
 * Filter hours remaining (**sensor.oxygen_hrv_x_air_supply_filter_hours_remaining**, ...) - hours left until replacement, never below 0.
+* Filter replacement interval (**sensor.oxygen_hrv_x_air_supply_filter_replacement_interval**, ...) - hours between
+replacements for the fitted filter type (diagnostic).
 * Filter type (**select.oxygen_hrv_x_air_supply_filter_type**, ...) - the filter fitted, which sets the replacement interval.
 Supply: F7 anti-allergic, Carbon or M5 standard. Exhaust: M5 standard (the only exhaust filter Oxygen sells; any other value
 the unit reports shows as unknown).

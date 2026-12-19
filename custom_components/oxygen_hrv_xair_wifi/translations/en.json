@@ -116,6 +116,12 @@
       },
       "exhaust_filter_hours_remaining": {
         "name": "Exhaust filter hours remaining"
+      },
+      "supply_filter_interval": {
+        "name": "Supply filter replacement interval"
+      },
+      "exhaust_filter_interval": {
+        "name": "Exhaust filter replacement interval"
       }
     },
     "switch": {

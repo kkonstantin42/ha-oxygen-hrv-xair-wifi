@@ -31,6 +31,7 @@ EXPECTED_NAMES = {
             ("sensor", "used"),
             ("sensor", "hours_used"),
             ("sensor", "hours_remaining"),
+            ("sensor", "replacement_interval"),
             ("select", "type"),
         )
     },

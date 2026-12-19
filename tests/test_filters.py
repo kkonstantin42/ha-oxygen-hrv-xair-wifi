@@ -125,6 +125,8 @@ async def test_entity_states(hass: HomeAssistant, fake_net: FakeNetwork) -> None
             "exhaust_filter_used",
             "exhaust_filter_hours_used",
             "exhaust_filter_hours_remaining",
+            "supply_filter_replacement_interval",
+            "exhaust_filter_replacement_interval",
         )
     }
     assert states == {
@@ -134,6 +136,8 @@ async def test_entity_states(hass: HomeAssistant, fake_net: FakeNetwork) -> None
         "exhaust_filter_used": "100",
         "exhaust_filter_hours_used": "4464",
         "exhaust_filter_hours_remaining": "0",
+        "supply_filter_replacement_interval": "2976",
+        "exhaust_filter_replacement_interval": "4464",
     }
     supply = hass.states.get(f"select.{ENTITY}_supply_filter_type")
     assert supply.state == "f7"
@@ -200,7 +204,7 @@ async def test_unknown_exhaust_code_shows_unknown(
     assert (
         hass.states.get(f"select.{ENTITY}_exhaust_filter_type").state == STATE_UNKNOWN
     )
-    for key in ("used", "hours_remaining"):
+    for key in ("used", "hours_remaining", "replacement_interval"):
         assert (
             hass.states.get(f"sensor.{ENTITY}_exhaust_filter_{key}").state
             == STATE_UNKNOWN

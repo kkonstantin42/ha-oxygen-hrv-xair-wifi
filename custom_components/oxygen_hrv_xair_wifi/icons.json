@@ -18,6 +18,12 @@
       },
       "exhaust_filter_hours_remaining": {
         "default": "mdi:air-filter"
+      },
+      "supply_filter_interval": {
+        "default": "mdi:calendar-clock"
+      },
+      "exhaust_filter_interval": {
+        "default": "mdi:calendar-clock"
       }
     },
     "select": {
