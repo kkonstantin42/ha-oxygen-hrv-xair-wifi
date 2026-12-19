@@ -51,7 +51,8 @@ specified in number.oxygen_hrv_xair_wifi_boost_time.
 
 ### Filters
 
-For both the supply and the exhaust filter:
+For both the supply and the exhaust filter. The entity IDs below are what Home Assistant creates for a device in no
+area; for a device in an area it adds the area first, e.g. `sensor.living_room_oxygen_hrv_x_air_supply_filter_used`.
 
 * Filter used (**sensor.oxygen_hrv_x_air_supply_filter_used**, **..._exhaust_filter_used**) - how much of the filter's
 replacement interval has passed, in %. It goes above 100 % when the filter is overdue.
