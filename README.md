@@ -64,7 +64,7 @@ replacements for the fitted filter type (diagnostic).
 Supply: F7 anti-allergic, Carbon or M5 standard. Exhaust: M5 standard (the only exhaust filter Oxygen sells; any other value
 the unit reports shows as unknown).
 * Reset filter (**button.oxygen_hrv_x_air_reset_supply_filter**, **button.oxygen_hrv_x_air_reset_exhaust_filter**) - tell the unit
-the filter was replaced, which restarts its hour counter. Disabled by default; enable it in the entity settings.
+the filter was replaced, which restarts its hour counter. Disabled by default, see [Resetting a filter](#resetting-a-filter).
 
 By default, replacement intervals follow the [Oxygen store](https://oxygen.lt/en): M5 every 6 months (4464 hours),
 F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals for the supply filter: F7 every
@@ -72,8 +72,21 @@ F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals
 choose the Oxygen app intervals under Settings > Devices & services > Oxygen HRV X-Air WiFi > Configure. (The app's
 "Replace filters please" reminder uses yet another supply mapping, so it may not appear at the same time.)
 
-A reset can't be undone, and Home Assistant buttons don't ask for confirmation. To get one on your dashboard, use a
-button card with a confirmation:
+#### Resetting a filter
+
+After fitting a new filter, press its reset button: the unit restarts that filter's hour counter, so the filter used
+sensor goes back to 0 % and hours remaining to the full interval. Each button resets only its own filter.
+
+A reset can't be undone (the old hour count is lost), and Home Assistant buttons don't ask for confirmation. To avoid
+accidental presses, both reset buttons are **disabled by default**. To enable one: open the device page
+(Settings > Devices & services > Oxygen HRV X-Air WiFi > device), click "+2 disabled entities" under Configuration, open
+the reset button, then in its settings turn on "Enabled". It appears under Configuration on the device page after about
+30 seconds.
+
+You can also reset the filters on the unit's control panel (firmware S001.44 and later): hold "Calendar" and "A" for
+about 5 seconds.
+
+For a reset with a confirmation question, add a button card to your dashboard:
 
 ```yaml
 type: button
