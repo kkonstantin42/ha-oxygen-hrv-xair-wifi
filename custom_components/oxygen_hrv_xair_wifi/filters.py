@@ -72,7 +72,8 @@ class FilterSide:
 
     def hours_used(self, ga: GaData) -> int | None:
         """Hours counted since the last reset (the unit stops counting at 4464)."""
-        return _read(self._hours_used, ga)
+        used = _read(self._hours_used, ga)
+        return used if used is not None and used >= 0 else None
 
     def limit_hours(self, ga: GaData, source: IntervalSource) -> int | None:
         """Hours after which the fitted filter should be replaced."""
@@ -81,7 +82,7 @@ class FilterSide:
             return None
         limits = _STORE_LIMITS if source is IntervalSource.STORE else self.app_limits
         limit = _read(limits[filter_type], ga)
-        return limit if limit else None
+        return limit if limit is not None and limit > 0 else None
 
     def hours_remaining(self, ga: GaData, source: IntervalSource) -> int | None:
         """Hours left until replacement, never below 0."""
@@ -91,15 +92,19 @@ class FilterSide:
         return max(limit - used, 0)
 
     def percent_used(self, ga: GaData, source: IntervalSource) -> int | None:
-        """Share of the replacement interval used, capped at 100.
+        """Share of the replacement interval used, from 0 to 100.
 
-        Not shown above 100: the unit stops counting at 4464 h, so past that the
-        number would only reflect the interval, not how overdue the filter is.
+        100 only once the filter is due (no hours remaining), so rounding never
+        shows 100 early. Not shown above 100: the unit stops counting at 4464 h,
+        so past that the number would only reflect the interval, not how overdue
+        the filter is.
         """
         used, limit = self.hours_used(ga), self.limit_hours(ga, source)
         if used is None or limit is None:
             return None
-        return min(round(used * 100 / limit), 100)
+        if used >= limit:
+            return 100
+        return min(round(used * 100 / limit), 99)
 
 
 def _read(field: Callable[[GaData], int], ga: GaData) -> int | None:

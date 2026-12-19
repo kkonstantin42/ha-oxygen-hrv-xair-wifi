@@ -15,13 +15,19 @@ from homeassistant.components.select import (
     DOMAIN as SELECT_DOMAIN,
 )
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNKNOWN
+from homeassistant.const import ATTR_ENTITY_ID, CONF_HOST, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.oxygen_hrv_xair_wifi.const import CONF_FILTER_INTERVALS
+from custom_components.oxygen_hrv_xair_wifi.const import (
+    CONF_FILTER_INTERVALS,
+    CONF_MAC,
+    DOMAIN,
+)
 from custom_components.oxygen_hrv_xair_wifi.filters import (
     EXHAUST,
     SUPPLY,
@@ -29,9 +35,9 @@ from custom_components.oxygen_hrv_xair_wifi.filters import (
     IntervalSource,
 )
 from custom_components.oxygen_hrv_xair_wifi.oxygen_client import OxygenHrvDevice
-from custom_components.oxygen_hrv_xair_wifi.oxygen_ga_parser import parse_ga
+from custom_components.oxygen_hrv_xair_wifi.oxygen_ga_parser import GaData, parse_ga
 
-from .conftest import FakeNetwork
+from .conftest import HOST, OTHER_MAC, FakeNetwork
 from .test_entities import new_entry
 from .test_init import setup
 
@@ -43,11 +49,12 @@ def ga(
     exhaust_type: int = 0,
     supply_used: int = 1000,
     exhaust_used: int = 4464,
+    limits: tuple[int, int, int] = (4464, 2976, 1488),
 ) -> str:
-    """A gen3 cmd?GA reply (limits 4464/2976/1488 h) with the given filter fields."""
+    """A gen3 cmd?GA reply with the given filter fields (default limits 4464/2976/1488 h)."""
     return (
-        "1,55,20,100,100,1,100,20,30,50,65,60,4464,2976,1488,"
-        f"{supply_type},{exhaust_type},50,100,2,120,10,15\n"
+        "1,55,20,100,100,1,100,20,30,50,65,60,{},{},{},".format(*limits)
+        + f"{supply_type},{exhaust_type},50,100,2,120,10,15\n"
         f"0,0,0,0,1,0,0,0,0\n220,504,{supply_used},{exhaust_used},130\n0"
     )
 
@@ -102,6 +109,131 @@ def test_exhaust_m5_and_unknown_code(source: IntervalSource) -> None:
     assert EXHAUST.percent_used(data, source) is None
     assert EXHAUST.hours_remaining(data, source) is None
     assert EXHAUST.hours_used(data) == 4464
+
+
+@pytest.mark.parametrize(
+    ("code", "source", "limit"),
+    [(0, APP, 1488), (0, STORE, 2976), (2, STORE, 4464)],
+)
+@pytest.mark.parametrize(
+    ("offset", "percent", "remaining"),
+    [(-1, 99, 1), (0, 100, 0), (1, 100, 0)],
+    ids=["hour_before", "at_limit", "past_limit"],
+)
+def test_100_percent_only_when_due(
+    code: int,
+    source: IntervalSource,
+    limit: int,
+    offset: int,
+    percent: int,
+    remaining: int,
+) -> None:
+    """Rounding never shows 100 % while hours remain; 100 % means 0 hours left."""
+    data = parse_ga(ga(supply_type=code, supply_used=limit + offset))
+    assert SUPPLY.percent_used(data, source) == percent
+    assert SUPPLY.hours_remaining(data, source) == remaining
+
+
+def test_reset_counter_is_valid() -> None:
+    data = parse_ga(ga(supply_used=0))
+    assert SUPPLY.hours_used(data) == 0
+    assert SUPPLY.percent_used(data, STORE) == 0
+    assert SUPPLY.hours_remaining(data, STORE) == 2976
+
+
+def test_negative_hours_used_is_unknown() -> None:
+    """A bad supply counter hides only the supply values that need it."""
+    data = parse_ga(ga(supply_used=-5, exhaust_used=2232))
+    assert SUPPLY.hours_used(data) is None
+    assert SUPPLY.percent_used(data, STORE) is None
+    assert SUPPLY.hours_remaining(data, STORE) is None
+    assert SUPPLY.limit_hours(data, STORE) == 2976
+    assert SUPPLY.filter_type(data) is FilterType.F7
+    assert EXHAUST.percent_used(data, STORE) == 50
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1])
+def test_nonpositive_limit_is_unknown(bad_limit: int) -> None:
+    """A bad 2976 h limit hides F7's interval values, not the counter or M5's."""
+    data = parse_ga(ga(supply_used=1, limits=(4464, bad_limit, 1488)))
+    assert SUPPLY.limit_hours(data, STORE) is None
+    assert SUPPLY.percent_used(data, STORE) is None
+    assert SUPPLY.hours_remaining(data, STORE) is None
+    assert SUPPLY.hours_used(data) == 1
+    assert EXHAUST.limit_hours(data, STORE) == 4464
+
+
+# Older dongle firmware: same fields at other positions (FilterFragment.java,
+# gettingReadyOldVersion / gettingReadyNewVersion). Synthetic replies: no gen1 or
+# gen2 unit was available, so this checks the parser mapping, not the device.
+def _old_reply(
+    size: int, positions: dict[str, int], values: dict[str, int]
+) -> list[str]:
+    raw = ["9"] * size
+    for name, pos in positions.items():
+        raw[pos] = str(values[name])
+    return raw
+
+
+OLD_LAYOUTS = {
+    "gen1": (
+        0.1,
+        19,
+        {"l3": 6, "l5": 7, "l7": 8, "st": 9, "et": 10, "su": 16, "eu": 17},
+    ),
+    "gen2": (
+        0.25,
+        32,
+        {"l3": 11, "l5": 12, "l7": 13, "st": 14, "et": 15, "su": 29, "eu": 30},
+    ),
+}
+
+
+@pytest.mark.parametrize("gen", OLD_LAYOUTS)
+@pytest.mark.parametrize(
+    ("code", "source", "limit"),
+    [
+        (0, STORE, 2976),
+        (1, STORE, 2976),
+        (2, STORE, 4464),
+        (0, APP, 1488),
+        (1, APP, 2976),
+        (2, APP, 2976),
+    ],
+)
+def test_older_firmware_layouts(
+    gen: str, code: int, source: IntervalSource, limit: int
+) -> None:
+    version, size, positions = OLD_LAYOUTS[gen]
+    values = {"l3": 4464, "l5": 2976, "l7": 1488, "st": code, "et": 0}
+    values |= {"su": 744, "eu": 2232}
+    data = GaData(raw_list=_old_reply(size, positions, values), version=version)
+
+    assert SUPPLY.filter_type(data) is SUPPLY.codes[code]
+    assert SUPPLY.hours_used(data) == 744
+    assert SUPPLY.limit_hours(data, source) == limit
+    assert SUPPLY.hours_remaining(data, source) == limit - 744
+    assert EXHAUST.filter_type(data) is FilterType.M5
+    assert EXHAUST.hours_used(data) == 2232
+    assert EXHAUST.limit_hours(data, source) == 4464
+    assert EXHAUST.percent_used(data, source) == 50
+
+
+@pytest.mark.parametrize("gen", OLD_LAYOUTS)
+def test_older_firmware_unknown_code_and_missing_counter(gen: str) -> None:
+    version, size, positions = OLD_LAYOUTS[gen]
+    values = {"l3": 4464, "l5": 2976, "l7": 1488, "st": 0, "et": 1}
+    values |= {"su": 744, "eu": 2232}
+    raw = _old_reply(size, positions, values)
+    data = GaData(raw_list=raw, version=version)
+    assert EXHAUST.filter_type(data) is None
+    assert EXHAUST.percent_used(data, STORE) is None
+
+    # A reply cut off before the supply counter.
+    data = GaData(raw_list=raw[: positions["su"]], version=version)
+    assert SUPPLY.filter_type(data) is FilterType.F7
+    assert SUPPLY.hours_used(data) is None
+    assert SUPPLY.percent_used(data, STORE) is None
 
 
 def test_short_response_reads_as_unknown() -> None:
@@ -255,3 +387,82 @@ async def test_options_switch_intervals(
             "1488",
             "50",
         )
+
+
+async def test_two_units_keep_their_own_settings_and_commands(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Interval option and commands stay with the unit they belong to."""
+    first = new_entry(hass)
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "192.168.1.50", CONF_MAC: OTHER_MAC},
+        unique_id=dr.format_mac(OTHER_MAC),
+        version=1,
+        minor_version=2,
+    )
+    second.add_to_hass(hass)
+    await setup(hass, first)  # sets up every entry of the domain
+    assert second.state is ConfigEntryState.LOADED
+    ent_reg = er.async_get(hass)
+
+    def entity_id(entry: MockConfigEntry, platform: str, suffix: str) -> str:
+        mac = entry.data[CONF_MAC]
+        return ent_reg.async_get_entity_id(
+            platform, DOMAIN, f"{dr.format_mac(mac)}-{suffix}"
+        )
+
+    result = await hass.config_entries.options.async_init(second.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_FILTER_INTERVALS: "app"}
+    )
+    await hass.async_block_till_done()
+
+    assert first.options == {}
+    assert second.options == {CONF_FILTER_INTERVALS: "app"}
+    interval = [
+        hass.states.get(entity_id(entry, "sensor", "supply_filter_interval")).state
+        for entry in (first, second)
+    ]
+    assert interval == ["2976", "1488"]
+
+    commands: list[tuple[str, str]] = []
+
+    async def _send(self: OxygenHrvDevice, cmd: str) -> None:
+        commands.append((self.host, cmd))
+
+    for entry in (first, second):
+        for suffix in ("supply_filter_reset", "exhaust_filter_reset"):
+            ent_reg.async_update_entity(
+                entity_id(entry, "button", suffix), disabled_by=None
+            )
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    with patch.object(OxygenHrvDevice, "_send", _send):
+        await hass.services.async_call(
+            SELECT_DOMAIN,
+            SERVICE_SELECT_OPTION,
+            {
+                ATTR_ENTITY_ID: entity_id(second, "select", "supply_filter_type"),
+                ATTR_OPTION: "carbon",
+            },
+            blocking=True,
+        )
+        await hass.services.async_call(
+            BUTTON_DOMAIN,
+            SERVICE_PRESS,
+            {ATTR_ENTITY_ID: entity_id(first, "button", "exhaust_filter_reset")},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            BUTTON_DOMAIN,
+            SERVICE_PRESS,
+            {ATTR_ENTITY_ID: entity_id(second, "button", "supply_filter_reset")},
+            blocking=True,
+        )
+    assert commands == [
+        ("http://192.168.1.50", "sr45=1"),
+        (f"http://{HOST}", "sc70=1"),
+        ("http://192.168.1.50", "sc69=1"),
+    ]

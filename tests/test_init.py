@@ -225,6 +225,48 @@ async def test_unreachable_at_upgrade_then_linked_later(
     }
 
 
+async def test_linked_later_keeps_filter_entities_and_customisations(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Upgraded while discovery is down, linked later: all 17 entities keep their IDs."""
+    entry = legacy_entry(hass)
+    await setup(hass, entry)
+    ent_reg = er.async_get(hass)
+    assert entry.unique_id is None
+    ent_reg.async_update_entity(
+        "sensor.oxygen_hrv_x_air_supply_filter_used", name="Supply wear"
+    )
+    ent_reg.async_update_entity(
+        "button.oxygen_hrv_x_air_reset_supply_filter", disabled_by=None
+    )
+    before = snapshot(hass, entry, legacy_only=False)
+    assert len(before) == len(LEGACY_ENTITIES) + len(NEW_SUFFIXES)
+
+    fake_net.add(mac=OTHER_MAC)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    after = snapshot(hass, entry, legacy_only=False)
+    assert after.keys() == before.keys()  # same entity_ids, no "_2" duplicates
+    for entity_id, (reg_id, unique_id, device_id) in before.items():
+        assert after[entity_id] == (
+            reg_id,
+            unique_id.replace(LEGACY_PREFIX, dr.format_mac(OTHER_MAC)),
+            device_id,
+        )
+    assert (
+        ent_reg.async_get("sensor.oxygen_hrv_x_air_supply_filter_used").name
+        == "Supply wear"
+    )
+    button = ent_reg.async_get("button.oxygen_hrv_x_air_reset_supply_filter")
+    assert button.disabled_by is None
+    assert hass.states.get(button.entity_id) is not None
+    assert (
+        ent_reg.async_get("button.oxygen_hrv_x_air_reset_exhaust_filter").disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+
+
 async def test_link_error_keeps_entry_working(
     hass: HomeAssistant, fake_net: FakeNetwork, caplog: pytest.LogCaptureFixture
 ) -> None:
