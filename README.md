@@ -83,11 +83,6 @@ accidental presses, both reset buttons are **disabled by default**. To enable on
 the reset button, then in its settings turn on "Enabled". It appears under Configuration on the device page after about
 30 seconds.
 
-According to the [Oxygen FAQ](https://oxygen.lt/en/duk), units with software version S001.44 or later can also mark the
-filters as replaced on the control panel: press and hold the two lower middle buttons, "Calendar" and "A", together for
-about 5 seconds. (S001.44 is the unit's own software version, not the Wi-Fi firmware Home Assistant shows on the
-device page.)
-
 For a reset with a confirmation question, add a button card to your dashboard:
 
 ```yaml
