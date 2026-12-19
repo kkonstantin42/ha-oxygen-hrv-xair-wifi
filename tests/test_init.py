@@ -79,11 +79,32 @@ def entry_devices(hass: HomeAssistant, entry: MockConfigEntry) -> list[dr.Device
     return dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
 
 
-def snapshot(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, tuple]:
-    """entity_id -> (registry id, unique_id, device_id) of the entry's entities."""
+# unique_id suffixes of the entities added after releases <= 0.2.x
+NEW_SUFFIXES = [
+    f"{side}_{key}"
+    for side in ("supply", "exhaust")
+    for key in (
+        "filter_used",
+        "filter_hours_used",
+        "filter_hours_remaining",
+        "filter_type",
+        "filter_reset",
+    )
+]
+LEGACY_SUFFIXES = {suffix for _, suffix, _ in LEGACY_ENTITIES}
+
+
+def snapshot(
+    hass: HomeAssistant, entry: MockConfigEntry, legacy_only: bool = True
+) -> dict[str, tuple]:
+    """entity_id -> (registry id, unique_id, device_id) of the entry's entities.
+
+    By default only the entities old releases had, which the upgrade must keep.
+    """
     return {
         e.entity_id: (e.id, e.unique_id, e.device_id)
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if not legacy_only or e.unique_id.rpartition("-")[2] in LEGACY_SUFFIXES
     }
 
 
@@ -409,8 +430,10 @@ async def test_new_entry_is_not_rekeyed(
 
     await setup(hass, entry)
 
-    assert all(
-        uid.startswith(dr.format_mac(OTHER_MAC))
-        for _, uid, _ in snapshot(hass, entry).values()
+    unique_ids = [
+        uid for _, uid, _ in snapshot(hass, entry, legacy_only=False).values()
+    ]
+    assert sorted(unique_ids) == sorted(
+        f"{dr.format_mac(OTHER_MAC)}-{suffix}"
+        for suffix in [*LEGACY_SUFFIXES, *NEW_SUFFIXES]
     )
-    assert len(snapshot(hass, entry)) == len(LEGACY_ENTITIES)

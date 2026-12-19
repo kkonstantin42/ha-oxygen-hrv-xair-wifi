@@ -61,6 +61,14 @@
     }
   },
   "entity": {
+    "button": {
+      "supply_filter_reset": {
+        "name": "Reset supply filter"
+      },
+      "exhaust_filter_reset": {
+        "name": "Reset exhaust filter"
+      }
+    },
     "fan": {
       "ventilation": {
         "name": "Ventilation"
@@ -72,6 +80,42 @@
       },
       "boost_time": {
         "name": "Boost time"
+      }
+    },
+    "select": {
+      "supply_filter_type": {
+        "name": "Supply filter type",
+        "state": {
+          "f7": "F7 anti-allergic",
+          "carbon": "Carbon",
+          "m5": "M5 standard"
+        }
+      },
+      "exhaust_filter_type": {
+        "name": "Exhaust filter type",
+        "state": {
+          "m5": "M5 standard"
+        }
+      }
+    },
+    "sensor": {
+      "supply_filter_used": {
+        "name": "Supply filter used"
+      },
+      "supply_filter_hours_used": {
+        "name": "Supply filter hours used"
+      },
+      "supply_filter_hours_remaining": {
+        "name": "Supply filter hours remaining"
+      },
+      "exhaust_filter_used": {
+        "name": "Exhaust filter used"
+      },
+      "exhaust_filter_hours_used": {
+        "name": "Exhaust filter hours used"
+      },
+      "exhaust_filter_hours_remaining": {
+        "name": "Exhaust filter hours remaining"
       }
     },
     "switch": {

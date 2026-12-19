@@ -49,6 +49,43 @@ not activate the bust. Use switch.oxygen_hrv_xair_wifi_boost_enabled in order to
 * Boost Enabled (**switch.oxygen_hrv_xair_wifi_boost_enabled**) - allows enabling and disabling boost. Boost will run for the number of minutes
 specified in number.oxygen_hrv_xair_wifi_boost_time.
 
+### Filters
+
+For both the supply and the exhaust filter:
+
+* Filter used (**sensor.oxygen_hrv_x_air_supply_filter_used**, **..._exhaust_filter_used**) - how much of the filter's
+replacement interval has passed, in %. It goes above 100 % when the filter is overdue.
+* Filter hours used (**sensor.oxygen_hrv_x_air_supply_filter_hours_used**, ...) - hours counted since the filter was last
+reset. The unit stops counting at 4464 hours.
+* Filter hours remaining (**sensor.oxygen_hrv_x_air_supply_filter_hours_remaining**, ...) - hours left until replacement, never below 0.
+* Filter type (**select.oxygen_hrv_x_air_supply_filter_type**, ...) - the filter fitted, which sets the replacement interval.
+Supply: F7 anti-allergic, Carbon or M5 standard. Exhaust: M5 standard (the only exhaust filter Oxygen sells; any other value
+the unit reports shows as unknown).
+* Reset filter (**button.oxygen_hrv_x_air_reset_supply_filter**, **button.oxygen_hrv_x_air_reset_exhaust_filter**) - tell the unit
+the filter was replaced, which restarts its hour counter. Disabled by default; enable it in the entity settings.
+
+Replacement intervals follow the intervals on the [Oxygen store](https://oxygen.lt/en): M5 every 6 months (4464 hours),
+F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals for the supply filter, so its
+percentages differ from these.
+
+A reset can't be undone, and Home Assistant buttons don't ask for confirmation. To get one on your dashboard, use a
+button card with a confirmation:
+
+```yaml
+type: button
+entity: button.oxygen_hrv_x_air_reset_supply_filter
+name: Reset supply filter
+tap_action:
+  action: perform-action
+  perform_action: button.press
+  target:
+    entity_id: button.oxygen_hrv_x_air_reset_supply_filter
+  confirmation:
+    text: Have you really changed the supply filter?
+```
+
+Use the same card with `button.oxygen_hrv_x_air_reset_exhaust_filter` for the exhaust filter.
+
 
 
 **Work in progress**
