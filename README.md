@@ -54,7 +54,7 @@ specified in number.oxygen_hrv_xair_wifi_boost_time.
 For both the supply and the exhaust filter:
 
 * Filter used (**sensor.oxygen_hrv_x_air_supply_filter_used**, **..._exhaust_filter_used**) - how much of the filter's
-replacement interval has passed, in %. It goes above 100 % when the filter is overdue.
+replacement interval has passed, in %. It stops at 100 %, which means the filter is due.
 * Filter hours used (**sensor.oxygen_hrv_x_air_supply_filter_hours_used**, ...) - hours counted since the filter was last
 reset. The unit stops counting at 4464 hours.
 * Filter hours remaining (**sensor.oxygen_hrv_x_air_supply_filter_hours_remaining**, ...) - hours left until replacement, never below 0.

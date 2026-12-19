@@ -71,9 +71,9 @@ def test_supply_limits_follow_store_intervals(
 
 
 def test_overdue_filter() -> None:
-    """Past its interval: above 100 % used, 0 hours remaining."""
+    """Past its interval: 100 % used, 0 hours remaining."""
     data = parse_ga(ga(supply_type=0, supply_used=4464))
-    assert SUPPLY.percent_used(data) == 150
+    assert SUPPLY.percent_used(data) == 100
     assert SUPPLY.hours_remaining(data) == 0
 
 
@@ -128,7 +128,7 @@ async def test_entity_states(hass: HomeAssistant, fake_net: FakeNetwork) -> None
         )
     }
     assert states == {
-        "supply_filter_used": "150",
+        "supply_filter_used": "100",
         "supply_filter_hours_used": "4464",
         "supply_filter_hours_remaining": "0",
         "exhaust_filter_used": "100",

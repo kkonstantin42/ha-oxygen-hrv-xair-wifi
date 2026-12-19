@@ -75,11 +75,15 @@ class FilterSide:
         return max(limit - used, 0)
 
     def percent_used(self, ga: GaData) -> int | None:
-        """Share of the replacement interval used; above 100 when overdue."""
+        """Share of the replacement interval used, capped at 100.
+
+        Not shown above 100: the unit stops counting at 4464 h, so past that the
+        number would only reflect the interval, not how overdue the filter is.
+        """
         used, limit = self.hours_used(ga), self.limit_hours(ga)
         if used is None or limit is None:
             return None
-        return round(used * 100 / limit)
+        return min(round(used * 100 / limit), 100)
 
 
 def _read(field: Callable[[GaData], int], ga: GaData) -> int | None:
