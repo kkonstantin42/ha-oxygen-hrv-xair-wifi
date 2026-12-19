@@ -19,15 +19,15 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import OxygenHrvCoordinator
 from .entity import OxygenHrvFilterEntity
-from .filters import SIDES, FilterSide
+from .filters import SIDES, FilterSide, IntervalSource
 from .oxygen_ga_parser import GaData
 
 
 @dataclass(frozen=True, kw_only=True)
 class FilterSensorDescription(SensorEntityDescription):
-    """A filter sensor; value reads it from GA for one side."""
+    """A filter sensor; value reads it from GA for one side and interval source."""
 
-    value: Callable[[FilterSide, GaData], int | None]
+    value: Callable[[FilterSide, GaData, IntervalSource], int | None]
 
 
 SENSORS = (
@@ -42,7 +42,7 @@ SENSORS = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.HOURS,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        value=FilterSide.hours_used,
+        value=lambda side, ga, _source: side.hours_used(ga),
     ),
     FilterSensorDescription(
         key="filter_hours_remaining",
@@ -88,4 +88,8 @@ class FilterSensor(OxygenHrvFilterEntity, SensorEntity):
 
     @property
     def native_value(self) -> int | None:
-        return self.entity_description.value(self.side, self.coordinator.device.ga_data)
+        return self.entity_description.value(
+            self.side,
+            self.coordinator.device.ga_data,
+            self.coordinator.filter_intervals,
+        )

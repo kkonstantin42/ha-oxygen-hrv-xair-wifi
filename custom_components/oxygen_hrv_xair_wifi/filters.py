@@ -3,9 +3,11 @@
 All filter mapping lives here: the entities and the client only use this module.
 
 The unit counts filter hours and reports three limits in cmd?GA (4464, 2976 and
-1488 h). Which limit a filter type gets follows the vendor's store (oxygen.lt):
-M5 every 6 months (4464 h), F7 and Carbon every 4 months (2976 h). The vendor app
-uses shorter, inconsistent limits for the supply filter.
+1488 h). Which limit a filter type gets depends on the user's choice of intervals:
+- store (default): the vendor's store (oxygen.lt). M5 every 6 months (4464 h),
+  F7 and Carbon every 4 months (2976 h), on both sides.
+- app: the vendor app's Filter tab, so the percentages match it. Supply F7 1488 h,
+  Carbon and M5 2976 h; exhaust M5 4464 h.
 """
 
 from __future__ import annotations
@@ -25,11 +27,22 @@ class FilterType(StrEnum):
     M5 = "m5"
 
 
-# Replacement interval per filter type: the GA limit field it uses.
-_LIMIT_HOURS: dict[FilterType, Callable[[GaData], int]] = {
-    FilterType.F7: GaData.filter_class_5_total_hours,
-    FilterType.CARBON: GaData.filter_class_5_total_hours,
-    FilterType.M5: GaData.filter_class_3_total_hours,
+class IntervalSource(StrEnum):
+    """Where the replacement intervals come from; the value is the option key."""
+
+    STORE = "store"
+    APP = "app"
+
+
+_HOURS_4464 = GaData.filter_class_3_total_hours
+_HOURS_2976 = GaData.filter_class_5_total_hours
+_HOURS_1488 = GaData.filter_class_7_total_hours
+
+# Store intervals: per filter type, the same on both sides.
+_STORE_LIMITS: dict[FilterType, Callable[[GaData], int]] = {
+    FilterType.F7: _HOURS_2976,
+    FilterType.CARBON: _HOURS_2976,
+    FilterType.M5: _HOURS_4464,
 }
 
 
@@ -41,6 +54,8 @@ class FilterSide:
     # Device code (GA type field, sr45/sr46 value) -> filter type. Codes the unit
     # may report but that aren't listed here show as unknown.
     codes: dict[int, FilterType]
+    # The vendor app's intervals depend on the side (FilterFragment.java).
+    app_limits: dict[FilterType, Callable[[GaData], int]]
     type_command: str
     reset_command: str
     _type_code: Callable[[GaData], int]
@@ -59,28 +74,29 @@ class FilterSide:
         """Hours counted since the last reset (the unit stops counting at 4464)."""
         return _read(self._hours_used, ga)
 
-    def limit_hours(self, ga: GaData) -> int | None:
+    def limit_hours(self, ga: GaData, source: IntervalSource) -> int | None:
         """Hours after which the fitted filter should be replaced."""
         filter_type = self.filter_type(ga)
         if filter_type is None:
             return None
-        limit = _read(_LIMIT_HOURS[filter_type], ga)
+        limits = _STORE_LIMITS if source is IntervalSource.STORE else self.app_limits
+        limit = _read(limits[filter_type], ga)
         return limit if limit else None
 
-    def hours_remaining(self, ga: GaData) -> int | None:
+    def hours_remaining(self, ga: GaData, source: IntervalSource) -> int | None:
         """Hours left until replacement, never below 0."""
-        used, limit = self.hours_used(ga), self.limit_hours(ga)
+        used, limit = self.hours_used(ga), self.limit_hours(ga, source)
         if used is None or limit is None:
             return None
         return max(limit - used, 0)
 
-    def percent_used(self, ga: GaData) -> int | None:
+    def percent_used(self, ga: GaData, source: IntervalSource) -> int | None:
         """Share of the replacement interval used, capped at 100.
 
         Not shown above 100: the unit stops counting at 4464 h, so past that the
         number would only reflect the interval, not how overdue the filter is.
         """
-        used, limit = self.hours_used(ga), self.limit_hours(ga)
+        used, limit = self.hours_used(ga), self.limit_hours(ga, source)
         if used is None or limit is None:
             return None
         return min(round(used * 100 / limit), 100)
@@ -97,6 +113,11 @@ def _read(field: Callable[[GaData], int], ga: GaData) -> int | None:
 SUPPLY = FilterSide(
     key="supply",
     codes={0: FilterType.F7, 1: FilterType.CARBON, 2: FilterType.M5},
+    app_limits={
+        FilterType.F7: _HOURS_1488,
+        FilterType.CARBON: _HOURS_2976,
+        FilterType.M5: _HOURS_2976,
+    },
     type_command="sr45",
     reset_command="sc69",
     _type_code=GaData.current_input_filter_type,
@@ -108,6 +129,7 @@ SUPPLY = FilterSide(
 EXHAUST = FilterSide(
     key="exhaust",
     codes={0: FilterType.M5},
+    app_limits={FilterType.M5: _HOURS_4464},
     type_command="sr46",
     reset_command="sc70",
     _type_code=GaData.current_output_filter_type,

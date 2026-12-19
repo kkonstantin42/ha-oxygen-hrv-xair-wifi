@@ -15,8 +15,16 @@ from homeassistant.helpers.device_registry import (
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_FIRMWARE, CONF_MAC, DEFAULT_ON_FLOW, DOMAIN, RESCAN_INTERVAL
+from .const import (
+    CONF_FILTER_INTERVALS,
+    CONF_FIRMWARE,
+    CONF_MAC,
+    DEFAULT_ON_FLOW,
+    DOMAIN,
+    RESCAN_INTERVAL,
+)
 from .discovery import async_discover_devices, async_trigger_discovery
+from .filters import IntervalSource
 from .oxygen_client import CannotConnect, OxygenHrvDevice
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,6 +92,13 @@ class OxygenHrvCoordinator(DataUpdateCoordinator):
 
         self.config_entry.async_create_background_task(
             self.hass, _async_rescan(), f"{DOMAIN}-rescan"
+        )
+
+    @property
+    def filter_intervals(self) -> IntervalSource:
+        """The filter replacement intervals chosen in the entry's options."""
+        return IntervalSource(
+            self.config_entry.options.get(CONF_FILTER_INTERVALS, IntervalSource.STORE)
         )
 
     def is_on(self) -> bool:

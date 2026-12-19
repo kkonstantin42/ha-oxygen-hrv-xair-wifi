@@ -66,9 +66,11 @@ the unit reports shows as unknown).
 * Reset filter (**button.oxygen_hrv_x_air_reset_supply_filter**, **button.oxygen_hrv_x_air_reset_exhaust_filter**) - tell the unit
 the filter was replaced, which restarts its hour counter. Disabled by default; enable it in the entity settings.
 
-Replacement intervals follow the intervals on the [Oxygen store](https://oxygen.lt/en): M5 every 6 months (4464 hours),
-F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals for the supply filter, so its
-percentages differ from these.
+By default, replacement intervals follow the [Oxygen store](https://oxygen.lt/en): M5 every 6 months (4464 hours),
+F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals for the supply filter: F7 every
+2 months (1488 hours), Carbon and M5 every 4 months (2976 hours). To get the same percentages as the app's Filter tab,
+choose the Oxygen app intervals under Settings > Devices & services > Oxygen HRV X-Air WiFi > Configure. (The app's
+"Replace filters please" reminder uses yet another supply mapping, so it may not appear at the same time.)
 
 A reset can't be undone, and Home Assistant buttons don't ask for confirmation. To get one on your dashboard, use a
 button card with a confirmation:

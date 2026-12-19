@@ -49,6 +49,26 @@
       "unknown_device": "Not a known Oxygen HRV unit."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "filter_intervals": "Filter replacement intervals"
+        },
+        "data_description": {
+          "filter_intervals": "Sets the filter used, hours remaining and replacement interval sensors. The Oxygen app option matches the percentages on the app's Filter tab."
+        }
+      }
+    }
+  },
+  "selector": {
+    "filter_intervals": {
+      "options": {
+        "store": "Oxygen store: F7 and Carbon every 4 months, M5 every 6 months",
+        "app": "Oxygen app: supply F7 every 2 months, Carbon and M5 every 4 months; exhaust M5 every 6 months"
+      }
+    }
+  },
   "issues": {
     "mac_conflict": {
       "title": "Oxygen HRV {title} can't be linked to its MAC address",

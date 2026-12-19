@@ -17,13 +17,16 @@ from homeassistant.components.select import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 import pytest
 
+from custom_components.oxygen_hrv_xair_wifi.const import CONF_FILTER_INTERVALS
 from custom_components.oxygen_hrv_xair_wifi.filters import (
     EXHAUST,
     SUPPLY,
     FilterType,
+    IntervalSource,
 )
 from custom_components.oxygen_hrv_xair_wifi.oxygen_client import OxygenHrvDevice
 from custom_components.oxygen_hrv_xair_wifi.oxygen_ga_parser import parse_ga
@@ -49,45 +52,55 @@ def ga(
     )
 
 
+STORE, APP = IntervalSource.STORE, IntervalSource.APP
+
+
 @pytest.mark.parametrize(
-    ("code", "filter_type", "limit"),
+    ("code", "filter_type", "source", "limit"),
     [
-        (0, FilterType.F7, 2976),
-        (1, FilterType.CARBON, 2976),
-        (2, FilterType.M5, 4464),
+        # Oxygen store: F7 and Carbon 4 months, M5 6 months.
+        (0, FilterType.F7, STORE, 2976),
+        (1, FilterType.CARBON, STORE, 2976),
+        (2, FilterType.M5, STORE, 4464),
+        # Oxygen app (Filter tab): F7 2 months, Carbon and M5 4 months.
+        (0, FilterType.F7, APP, 1488),
+        (1, FilterType.CARBON, APP, 2976),
+        (2, FilterType.M5, APP, 2976),
     ],
 )
-def test_supply_limits_follow_store_intervals(
-    code: int, filter_type: FilterType, limit: int
+def test_supply_limits(
+    code: int, filter_type: FilterType, source: IntervalSource, limit: int
 ) -> None:
-    """F7 and Carbon: 4 months (2976 h); M5: 6 months (4464 h)."""
-    data = parse_ga(ga(supply_type=code, supply_used=1488))
+    data = parse_ga(ga(supply_type=code, supply_used=744))
     assert SUPPLY.filter_type(data) is filter_type
-    assert SUPPLY.limit_hours(data) == limit
-    assert SUPPLY.hours_used(data) == 1488
-    assert SUPPLY.hours_remaining(data) == limit - 1488
-    assert SUPPLY.percent_used(data) == round(1488 * 100 / limit)
+    assert SUPPLY.limit_hours(data, source) == limit
+    assert SUPPLY.hours_used(data) == 744
+    assert SUPPLY.hours_remaining(data, source) == limit - 744
+    assert SUPPLY.percent_used(data, source) == round(744 * 100 / limit)
     assert SUPPLY.code_for(filter_type) == code
 
 
-def test_overdue_filter() -> None:
+@pytest.mark.parametrize("source", list(IntervalSource))
+def test_overdue_filter(source: IntervalSource) -> None:
     """Past its interval: 100 % used, 0 hours remaining."""
     data = parse_ga(ga(supply_type=0, supply_used=4464))
-    assert SUPPLY.percent_used(data) == 100
-    assert SUPPLY.hours_remaining(data) == 0
+    assert SUPPLY.percent_used(data, source) == 100
+    assert SUPPLY.hours_remaining(data, source) == 0
 
 
-def test_exhaust_m5_and_unknown_code() -> None:
+@pytest.mark.parametrize("source", list(IntervalSource))
+def test_exhaust_m5_and_unknown_code(source: IntervalSource) -> None:
+    """Exhaust M5 is 6 months with either source."""
     data = parse_ga(ga(exhaust_type=0, exhaust_used=2232))
     assert EXHAUST.filter_type(data) is FilterType.M5
-    assert EXHAUST.limit_hours(data) == 4464
-    assert EXHAUST.percent_used(data) == 50
+    assert EXHAUST.limit_hours(data, source) == 4464
+    assert EXHAUST.percent_used(data, source) == 50
 
     data = parse_ga(ga(exhaust_type=1))
     assert EXHAUST.filter_type(data) is None
-    assert EXHAUST.limit_hours(data) is None
-    assert EXHAUST.percent_used(data) is None
-    assert EXHAUST.hours_remaining(data) is None
+    assert EXHAUST.limit_hours(data, source) is None
+    assert EXHAUST.percent_used(data, source) is None
+    assert EXHAUST.hours_remaining(data, source) is None
     assert EXHAUST.hours_used(data) == 4464
 
 
@@ -96,7 +109,7 @@ def test_short_response_reads_as_unknown() -> None:
     data = parse_ga("1,55,20,100,100,1,100,20,30,50,65,60,4464,2976,1488,0,0,50,100")
     assert SUPPLY.filter_type(data) is FilterType.F7
     assert SUPPLY.hours_used(data) is None
-    assert SUPPLY.percent_used(data) is None
+    assert SUPPLY.percent_used(data, STORE) is None
 
 
 @pytest.fixture
@@ -210,3 +223,35 @@ async def test_unknown_exhaust_code_shows_unknown(
             == STATE_UNKNOWN
         )
     assert hass.states.get(f"sensor.{ENTITY}_exhaust_filter_hours_used").state == "4464"
+
+
+async def test_options_switch_intervals(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Configure > Oxygen app intervals: the supply F7 interval becomes 1488 h."""
+    fake_net.add()
+    entry = new_entry(hass)
+    with patch("tests.conftest.GA", ga(supply_type=0, supply_used=744)):
+        await setup(hass, entry)
+        interval = f"sensor.{ENTITY}_supply_filter_replacement_interval"
+        used = f"sensor.{ENTITY}_supply_filter_used"
+        assert (hass.states.get(interval).state, hass.states.get(used).state) == (
+            "2976",
+            "25",
+        )
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["type"] is FlowResultType.FORM
+        assert result["data_schema"]({})[CONF_FILTER_INTERVALS] == "store"
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_FILTER_INTERVALS: "app"}
+        )
+        await hass.async_block_till_done()
+
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert entry.options == {CONF_FILTER_INTERVALS: "app"}
+        assert entry.state is ConfigEntryState.LOADED
+        assert (hass.states.get(interval).state, hass.states.get(used).state) == (
+            "1488",
+            "50",
+        )
