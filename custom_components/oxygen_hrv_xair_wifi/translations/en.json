@@ -56,7 +56,7 @@
           "filter_intervals": "Filter replacement intervals"
         },
         "data_description": {
-          "filter_intervals": "Sets the filter used, hours remaining and replacement interval sensors. The Oxygen app option matches the percentages on the app's Filter tab."
+          "filter_intervals": "The Oxygen app uses shorter supply filter intervals than the Oxygen store recommends, so it shows different percentages. Choose Oxygen store to follow the store's recommendation, or Oxygen app to match the app's Filter tab."
         }
       }
     }
