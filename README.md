@@ -104,9 +104,3 @@ The entity IDs above are examples. Copy your reset button's entity ID from its e
 `entity` and `target.entity_id`: the action resets whatever `target.entity_id` names, whatever the card shows. With more
 than one unit, also name the unit in the confirmation text (e.g. "Have you really changed the bedroom unit's supply
 filter?").
-
-
-
-**Work in progress**
-
-
