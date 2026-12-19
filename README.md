@@ -98,9 +98,5 @@ tap_action:
     text: Have you really changed the supply filter?
 ```
 
-Use the same card with `button.oxygen_hrv_x_air_reset_exhaust_filter` for the exhaust filter.
-
-The entity IDs above are examples. Copy your reset button's entity ID from its entity settings and put it in **both**
-`entity` and `target.entity_id`: the action resets whatever `target.entity_id` names, whatever the card shows. With more
-than one unit, also name the unit in the confirmation text (e.g. "Have you really changed the bedroom unit's supply
-filter?").
+Replace `button.oxygen_hrv_x_air_reset_supply_filter` with your button's actual entity ID (in both places). Use the same
+card with the exhaust reset button for the exhaust filter.
