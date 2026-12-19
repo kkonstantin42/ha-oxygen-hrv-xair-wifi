@@ -11,16 +11,22 @@ from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_DEVICE, CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.typing import DiscoveryInfoType
 import voluptuous as vol
 
-from .const import CONF_FIRMWARE, CONF_MAC, DOMAIN
+from .const import CONF_FILTER_INTERVALS, CONF_FIRMWARE, CONF_MAC, DOMAIN
 from .discovery import (
     OxygenDiscovery,
     async_cache_discovery,
@@ -28,6 +34,7 @@ from .discovery import (
     async_discover_devices,
     normalize_mac,
 )
+from .filters import IntervalSource
 from .identity import entry_registry_key
 from .oxygen_client import CannotConnect, OxygenHrvDevice
 
@@ -56,6 +63,11 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     MINOR_VERSION = 2
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowHandler:
+        return OptionsFlowHandler()
 
     host: str | None = None
 
@@ -436,3 +448,30 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 OxygenDiscovery(host, mac, found.firmware if found else ""),
             )
         return self.async_update_reload_and_abort(entry, data_updates=data_updates)
+
+
+class OptionsFlowHandler(OptionsFlowWithReload):
+    """Integration settings; saving reloads the entry."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_FILTER_INTERVALS,
+                    default=self.config_entry.options.get(
+                        CONF_FILTER_INTERVALS, IntervalSource.STORE
+                    ),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[str(source) for source in IntervalSource],
+                        translation_key=CONF_FILTER_INTERVALS,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

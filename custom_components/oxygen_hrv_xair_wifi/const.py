@@ -10,6 +10,8 @@ DEFAULT_ON_FLOW = 50
 
 CONF_MAC = "mac"
 CONF_FIRMWARE = "firmware"
+# Option: which filter replacement intervals to use (filters.IntervalSource).
+CONF_FILTER_INTERVALS = "filter_intervals"
 
 # Every entry created before UDP discovery existed used this hard-coded MAC as the
 # device-registry identifier and entity unique_id prefix (GitHub issue #3).

@@ -49,8 +49,54 @@ not activate the bust. Use switch.oxygen_hrv_xair_wifi_boost_enabled in order to
 * Boost Enabled (**switch.oxygen_hrv_xair_wifi_boost_enabled**) - allows enabling and disabling boost. Boost will run for the number of minutes
 specified in number.oxygen_hrv_xair_wifi_boost_time.
 
+### Filters
 
+For both the supply and the exhaust filter:
 
-**Work in progress**
+* Filter used (**sensor.oxygen_hrv_x_air_supply_filter_used**, **..._exhaust_filter_used**) - how much of the filter's
+replacement interval has passed, in %. It stops at 100 %, which means the filter is due.
+* Filter hours used (**sensor.oxygen_hrv_x_air_supply_filter_hours_used**, ...) - hours counted since the filter was last
+reset. The unit stops counting at 4464 hours.
+* Filter hours remaining (**sensor.oxygen_hrv_x_air_supply_filter_hours_remaining**, ...) - hours left until replacement, never below 0.
+* Filter replacement interval (**sensor.oxygen_hrv_x_air_supply_filter_replacement_interval**, ...) - hours between
+replacements for the fitted filter type (diagnostic).
+* Filter type (**select.oxygen_hrv_x_air_supply_filter_type**, ...) - the filter fitted, which sets the replacement interval.
+Supply: F7 anti-allergic, Carbon or M5 standard. Exhaust: M5 standard (the only exhaust filter Oxygen sells; any other value
+the unit reports shows as unknown).
+* Reset filter (**button.oxygen_hrv_x_air_reset_supply_filter**, **button.oxygen_hrv_x_air_reset_exhaust_filter**) - tell the unit
+the filter was replaced, which restarts its hour counter. Disabled by default, see [Resetting a filter](#resetting-a-filter).
 
+By default, replacement intervals follow the [Oxygen store](https://oxygen.lt/en): M5 every 6 months (4464 hours),
+F7 and Carbon every 4 months (2976 hours). The Oxygen app uses shorter intervals for the supply filter: F7 every
+2 months (1488 hours), Carbon and M5 every 4 months (2976 hours). To get the same percentages as the app's Filter tab,
+choose the Oxygen app intervals under Settings > Devices & services > Oxygen HRV X-Air WiFi > Configure. (The app's
+"Replace filters please" reminder uses yet another supply mapping, so it may not appear at the same time.)
 
+#### Resetting a filter
+
+After fitting a new filter, press its reset button: the unit restarts that filter's hour counter, so the filter used
+sensor goes back to 0 % and hours remaining to the full interval. Each button resets only its own filter.
+
+A reset can't be undone (the old hour count is lost), and Home Assistant buttons don't ask for confirmation. To avoid
+accidental presses, both reset buttons are **disabled by default**. To enable one: open the device page
+(Settings > Devices & services > Oxygen HRV X-Air WiFi > device), click "+2 disabled entities" under Configuration, open
+the reset button, then in its settings turn on "Enabled". It appears under Configuration on the device page after about
+30 seconds.
+
+For a reset with a confirmation question, add a button card to your dashboard:
+
+```yaml
+type: button
+entity: button.oxygen_hrv_x_air_reset_supply_filter
+name: Reset supply filter
+tap_action:
+  action: perform-action
+  perform_action: button.press
+  target:
+    entity_id: button.oxygen_hrv_x_air_reset_supply_filter
+  confirmation:
+    text: Have you really changed the supply filter?
+```
+
+Replace `button.oxygen_hrv_x_air_reset_supply_filter` with your button's actual entity ID (in both places). Use the same
+card with the exhaust reset button for the exhaust filter.

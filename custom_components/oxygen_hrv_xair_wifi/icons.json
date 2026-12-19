@@ -1,0 +1,46 @@
+{
+  "entity": {
+    "sensor": {
+      "supply_filter_used": {
+        "default": "mdi:air-filter"
+      },
+      "supply_filter_hours_used": {
+        "default": "mdi:air-filter"
+      },
+      "supply_filter_hours_remaining": {
+        "default": "mdi:air-filter"
+      },
+      "exhaust_filter_used": {
+        "default": "mdi:air-filter"
+      },
+      "exhaust_filter_hours_used": {
+        "default": "mdi:air-filter"
+      },
+      "exhaust_filter_hours_remaining": {
+        "default": "mdi:air-filter"
+      },
+      "supply_filter_interval": {
+        "default": "mdi:calendar-clock"
+      },
+      "exhaust_filter_interval": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "select": {
+      "supply_filter_type": {
+        "default": "mdi:air-filter"
+      },
+      "exhaust_filter_type": {
+        "default": "mdi:air-filter"
+      }
+    },
+    "button": {
+      "supply_filter_reset": {
+        "default": "mdi:restore"
+      },
+      "exhaust_filter_reset": {
+        "default": "mdi:restore"
+      }
+    }
+  }
+}

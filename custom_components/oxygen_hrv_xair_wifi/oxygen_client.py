@@ -4,6 +4,7 @@ import httpx
 from .oxygen_ga_parser import parse_ga
 from .oxygen_ga_parser import GaData
 from .const import LEGACY_MAC
+from .filters import FilterSide, FilterType
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -84,6 +85,13 @@ class OxygenHrvDevice:
 
     async def set_boost_time(self, time_minutes: str | int):
         await self._send("sr13=" + str(time_minutes))
+
+    async def set_filter_type(self, side: FilterSide, filter_type: FilterType):
+        await self._send(f"{side.type_command}={side.code_for(filter_type)}")
+
+    async def reset_filter(self, side: FilterSide):
+        """Mark the filter as replaced: the unit restarts its hour counter."""
+        await self._send(f"{side.reset_command}=1")
 
 
 class CannotConnect(HomeAssistantError):

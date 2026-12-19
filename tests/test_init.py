@@ -79,11 +79,33 @@ def entry_devices(hass: HomeAssistant, entry: MockConfigEntry) -> list[dr.Device
     return dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
 
 
-def snapshot(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, tuple]:
-    """entity_id -> (registry id, unique_id, device_id) of the entry's entities."""
+# unique_id suffixes of the entities added after releases <= 0.2.x
+NEW_SUFFIXES = [
+    f"{side}_{key}"
+    for side in ("supply", "exhaust")
+    for key in (
+        "filter_used",
+        "filter_hours_used",
+        "filter_hours_remaining",
+        "filter_interval",
+        "filter_type",
+        "filter_reset",
+    )
+]
+LEGACY_SUFFIXES = {suffix for _, suffix, _ in LEGACY_ENTITIES}
+
+
+def snapshot(
+    hass: HomeAssistant, entry: MockConfigEntry, legacy_only: bool = True
+) -> dict[str, tuple]:
+    """entity_id -> (registry id, unique_id, device_id) of the entry's entities.
+
+    By default only the entities old releases had, which the upgrade must keep.
+    """
     return {
         e.entity_id: (e.id, e.unique_id, e.device_id)
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if not legacy_only or e.unique_id.rpartition("-")[2] in LEGACY_SUFFIXES
     }
 
 
@@ -201,6 +223,48 @@ async def test_unreachable_at_upgrade_then_linked_later(
     assert {uid for _, uid, _ in snapshot(hass, entry).values()} == {
         f"{dr.format_mac(OTHER_MAC)}-{suffix}" for _, suffix, _ in LEGACY_ENTITIES
     }
+
+
+async def test_linked_later_keeps_filter_entities_and_customisations(
+    hass: HomeAssistant, fake_net: FakeNetwork
+) -> None:
+    """Upgraded while discovery is down, linked later: all 17 entities keep their IDs."""
+    entry = legacy_entry(hass)
+    await setup(hass, entry)
+    ent_reg = er.async_get(hass)
+    assert entry.unique_id is None
+    ent_reg.async_update_entity(
+        "sensor.oxygen_hrv_x_air_supply_filter_used", name="Supply wear"
+    )
+    ent_reg.async_update_entity(
+        "button.oxygen_hrv_x_air_reset_supply_filter", disabled_by=None
+    )
+    before = snapshot(hass, entry, legacy_only=False)
+    assert len(before) == len(LEGACY_ENTITIES) + len(NEW_SUFFIXES)
+
+    fake_net.add(mac=OTHER_MAC)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    after = snapshot(hass, entry, legacy_only=False)
+    assert after.keys() == before.keys()  # same entity_ids, no "_2" duplicates
+    for entity_id, (reg_id, unique_id, device_id) in before.items():
+        assert after[entity_id] == (
+            reg_id,
+            unique_id.replace(LEGACY_PREFIX, dr.format_mac(OTHER_MAC)),
+            device_id,
+        )
+    assert (
+        ent_reg.async_get("sensor.oxygen_hrv_x_air_supply_filter_used").name
+        == "Supply wear"
+    )
+    button = ent_reg.async_get("button.oxygen_hrv_x_air_reset_supply_filter")
+    assert button.disabled_by is None
+    assert hass.states.get(button.entity_id) is not None
+    assert (
+        ent_reg.async_get("button.oxygen_hrv_x_air_reset_exhaust_filter").disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
 
 
 async def test_link_error_keeps_entry_working(
@@ -409,8 +473,10 @@ async def test_new_entry_is_not_rekeyed(
 
     await setup(hass, entry)
 
-    assert all(
-        uid.startswith(dr.format_mac(OTHER_MAC))
-        for _, uid, _ in snapshot(hass, entry).values()
+    unique_ids = [
+        uid for _, uid, _ in snapshot(hass, entry, legacy_only=False).values()
+    ]
+    assert sorted(unique_ids) == sorted(
+        f"{dr.format_mac(OTHER_MAC)}-{suffix}"
+        for suffix in [*LEGACY_SUFFIXES, *NEW_SUFFIXES]
     )
-    assert len(snapshot(hass, entry)) == len(LEGACY_ENTITIES)

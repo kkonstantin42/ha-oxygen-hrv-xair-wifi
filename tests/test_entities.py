@@ -21,6 +21,21 @@ EXPECTED_NAMES = {
     "number.oxygen_hrv_xair_wifi_boost_flow": "Oxygen HRV X-Air Boost flow",
     "number.oxygen_hrv_xair_wifi_boost_time_minutes": "Oxygen HRV X-Air Boost time",
     "switch.oxygen_hrv_xair_wifi_boost_enabled": "Oxygen HRV X-Air Boost",
+    # Added later without a preset entity_id: HA derives it from the name.
+    **{
+        f"{platform}.oxygen_hrv_x_air_{side}_filter_{key}": (
+            f"Oxygen HRV X-Air {side.capitalize()} filter {key.replace('_', ' ')}"
+        )
+        for side in ("supply", "exhaust")
+        for platform, key in (
+            ("sensor", "used"),
+            ("sensor", "hours_used"),
+            ("sensor", "hours_remaining"),
+            ("sensor", "replacement_interval"),
+            ("select", "type"),
+        )
+    },
+    # The reset buttons are disabled by default, so they have no state.
 }
 
 
